@@ -52,6 +52,8 @@ const MigrationConfig = z.object({
   rolloverCategories: z.array(z.string()).default([]),
   /** Bank CSVs (relative to the repo) that backfill moves Firefly never had. */
   rawFiles: z.array(z.string()).default([]),
+  /** Venmo statements (files or folders) whose notes describe the bank's Venmo rows. */
+  venmoStatements: z.array(z.string()).default([]),
 });
 export type MigrationConfig = z.infer<typeof MigrationConfig>;
 

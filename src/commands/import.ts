@@ -1,9 +1,17 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import * as api from '@actual-app/api';
 import { withBudget } from '../actual/client.ts';
 import { type BankId, type BankRow, importedIds, parseBankFile } from '../banks/banks.ts';
+import {
+  applyVenmoNotes,
+  isVenmoStatement,
+  parseVenmoStatement,
+  type VenmoNote,
+  venmoBankNotes,
+} from '../banks/venmo.ts';
 import { loadAccountsConfig } from '../config.ts';
+import { csvFilesIn } from '../migration/sources.ts';
 import { payeeMap, payeeName } from '../payees.ts';
 import { parseCsv } from '../util/csv.ts';
 
@@ -29,17 +37,8 @@ interface Pending {
   importedId: string;
   /** Actual account on the other side of a move the file itself names. */
   transferTo?: string;
-}
-
-function csvFiles(paths: readonly string[]): string[] {
-  return paths.flatMap((path) =>
-    statSync(path).isDirectory()
-      ? readdirSync(path)
-          .filter((name) => /\.csv$/i.test(name))
-          .sort()
-          .map((name) => join(path, name))
-      : [path],
-  );
+  /** From a Venmo statement in the same import. */
+  notes: string | null;
 }
 
 /** Import bank CSV files into the budget (or, with dryRun, report what would change). */
@@ -50,7 +49,7 @@ export async function importFiles(
   if (options.since && !/^\d{4}-\d{2}-\d{2}$/.test(options.since)) {
     throw new Error(`--since must be a YYYY-MM-DD date, not ${options.since}`);
   }
-  const files = csvFiles(paths);
+  const files = csvFilesIn(paths);
   if (files.length === 0) {
     throw new Error('No CSV files to import');
   }
@@ -61,11 +60,17 @@ export async function importFiles(
   const count = (reason: string, n = 1) => skipped.set(reason, (skipped.get(reason) ?? 0) + n);
   const errors: string[] = [];
   const unknownKeys = new Set<string>();
+  const venmoNotes: VenmoNote[] = [];
 
   for (const file of files) {
     let parsed: ReturnType<typeof parseBankFile>;
     try {
-      parsed = parseBankFile(file, parseCsv(readFileSync(file, 'utf8')));
+      const text = readFileSync(file, 'utf8');
+      if (isVenmoStatement(text)) {
+        venmoNotes.push(...venmoBankNotes(parseVenmoStatement(text)));
+        continue;
+      }
+      parsed = parseBankFile(file, parseCsv(text));
     } catch (error) {
       errors.push(`${basename(file)}: ${(error as Error).message}`);
       continue;
@@ -95,7 +100,13 @@ export async function importFiles(
       const pending = byAccount.get(account) ?? [];
       // Overlapping files repeat rows with the same import id; keep one.
       if (!pending.some((p) => p.importedId === ids[i])) {
-        pending.push({ bank: parsed.bank, row, importedId: ids[i] as string, transferTo });
+        pending.push({
+          bank: parsed.bank,
+          row,
+          importedId: ids[i] as string,
+          transferTo,
+          notes: null,
+        });
       }
       byAccount.set(account, pending);
     });
@@ -106,6 +117,24 @@ export async function importFiles(
   if (unknownKeys.size > 0) {
     throw new Error(
       `Nothing imported; add these account keys to config/accounts.json: ${[...unknownKeys].join(', ')}`,
+    );
+  }
+
+  if (venmoNotes.length > 0) {
+    const all = [...byAccount.values()].flat();
+    const targets = all.map((p) => ({
+      date: p.row.date,
+      amount: p.row.amount,
+      description: p.row.payee,
+      notes: p.notes,
+    }));
+    const unmatched = applyVenmoNotes(targets, venmoNotes);
+    targets.forEach((target, i) => {
+      (all[i] as Pending).notes = target.notes;
+    });
+    console.log(
+      `Venmo: copied ${venmoNotes.length - unmatched.length} of ${venmoNotes.length} notes ` +
+        'onto bank rows in this import',
     );
   }
 
@@ -130,17 +159,20 @@ export async function importFiles(
     console.log(options.dryRun ? 'Dry run: nothing will change.' : 'Importing…');
     for (const [account, pending] of ordered) {
       const id = accountId(account);
-      const transactions: NewTransaction[] = pending.map(({ row, importedId, transferTo }) => ({
-        account: id,
-        date: row.date,
-        amount: row.amount,
-        imported_payee: row.payee,
-        imported_id: importedId,
-        cleared: true,
-        ...(transferTo
-          ? { payee: transferPayees.get(accountId(transferTo)) ?? null }
-          : { payee_name: payeeName(row.payee, payees) }),
-      }));
+      const transactions: NewTransaction[] = pending.map(
+        ({ row, importedId, transferTo, notes }) => ({
+          account: id,
+          date: row.date,
+          amount: row.amount,
+          imported_payee: row.payee,
+          imported_id: importedId,
+          cleared: true,
+          ...(notes ? { notes } : {}),
+          ...(transferTo
+            ? { payee: transferPayees.get(accountId(transferTo)) ?? null }
+            : { payee_name: payeeName(row.payee, payees) }),
+        }),
+      );
       const result = await api.importTransactions(id, transactions, {
         dryRun: Boolean(options.dryRun),
         reimportDeleted: false,

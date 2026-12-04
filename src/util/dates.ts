@@ -34,3 +34,9 @@ export function parseDate(value: string, format: DateFormat): string {
 export function monthOf(isoDate: string): string {
   return isoDate.slice(0, 7);
 }
+
+const DAY_MS = 86_400_000;
+
+/** Whole days between two ISO dates, in either order. */
+export const daysBetween = (a: string, b: string): number =>
+  Math.abs(Date.parse(a) - Date.parse(b)) / DAY_MS;

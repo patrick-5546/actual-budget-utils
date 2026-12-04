@@ -54,6 +54,9 @@ is `migration/`; none of it may be committed.
      affecting**. The other reports include authorizations that move no money.
    - Wealthfront: the cash account's activity; its `Transfer` rows to
      categories are skipped, transfers to the bond portfolio are kept.
+   - Venmo (optional): the month's statement. Nothing is imported from it;
+     its notes (who paid whom, for what) are copied onto the matching
+     Wealthfront "Venmo" rows in the same import.
 
 2. Preview, then import. Card files are imported before cash accounts, so a
    card payment rule creates the transfer that the cash account's file then
@@ -120,6 +123,11 @@ node src/cli.ts migrate build --server --yes
   Set `decision` to a category, `transfer:<account>` for an account Firefly
   didn't have, or `uncategorized`.
 - `config/payees.csv`: payee names.
+
+Venmo statements in the folders listed under `venmoStatements` in
+`config/migration.json` add their notes to the bank's Venmo rows. When a
+row's notes change, `migrate suggest` asks about it again, unless you have
+already changed its decision.
 
 `migrate build --local` writes a budget that only exists in `.cache/local`,
 and both builds finish with `migrate verify`'s checks: every account, month,

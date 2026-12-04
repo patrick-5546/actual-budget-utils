@@ -1,12 +1,19 @@
-import { readFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { importedIds, parseBankFile } from '../banks/banks.ts';
+import {
+  applyVenmoNotes,
+  parseVenmoStatement,
+  type VenmoNote,
+  venmoBankNotes,
+} from '../banks/venmo.ts';
 import type { AccountsConfig } from '../config.ts';
 import type { FireflySnapshot } from '../firefly/snapshot.ts';
 import { parseCsv } from '../util/csv.ts';
+import { daysBetween } from '../util/dates.ts';
 import { parseCents } from '../util/money.ts';
 import type { MigrationConfig } from './config.ts';
-import { daysBetween, type SourceRow } from './pairing.ts';
+import type { SourceRow } from './pairing.ts';
 
 /** How close a raw-file row's date must be to Firefly's copy of it. */
 const SAME_ROW_DAYS = 3;
@@ -31,6 +38,20 @@ export interface Sources {
   superseded: SourceRow[];
   skipped: Map<string, number>;
   rawChecks: RawCheck[];
+  /** Venmo statement notes copied onto bank rows, and the ones that matched none. */
+  venmo: { statements: number; notes: number; unmatched: VenmoNote[] };
+}
+
+/** The CSV files in `paths`, expanding folders (not recursively). */
+export function csvFilesIn(paths: readonly string[]): string[] {
+  return paths.flatMap((path) =>
+    statSync(path).isDirectory()
+      ? readdirSync(path)
+          .filter((name) => /\.csv$/i.test(name))
+          .sort()
+          .map((name) => join(path, name))
+      : [path],
+  );
 }
 
 /** Collect every row the migration copies, from the snapshot and the raw files. */
@@ -80,6 +101,12 @@ export function collectSources(
       openingBalance: split.type === 'opening balance',
     });
   }
+
+  const statements = csvFilesIn(config.venmoStatements);
+  const notes = statements.flatMap((file) =>
+    venmoBankNotes(parseVenmoStatement(readFileSync(file, 'utf8'))),
+  );
+  const unmatched = applyVenmoNotes(firefly, notes);
 
   const raw: SourceRow[] = [];
   const superseded = new Set<string>();
@@ -170,6 +197,7 @@ export function collectSources(
     superseded: firefly.filter((r) => superseded.has(r.id)),
     skipped,
     rawChecks,
+    venmo: { statements: statements.length, notes: notes.length, unmatched },
   };
 }
 

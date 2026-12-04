@@ -9,10 +9,11 @@ import {
   titleCase,
   writePayees,
 } from '../payees.ts';
+import { daysBetween } from '../util/dates.ts';
 import { formatCents } from '../util/money.ts';
 import { loadMigrationConfig, type MigrationAccount, type MigrationConfig } from './config.ts';
 import { reviewScope, TRANSFER_DECISION, UNCATEGORIZED_DECISION } from './dataset.ts';
-import { daysBetween, type SourceRow } from './pairing.ts';
+import type { SourceRow } from './pairing.ts';
 import {
   CATEGORIES_REVIEW_PATH,
   type CategoryReviewRow,
@@ -165,17 +166,24 @@ async function writeCategoryReviewFile(
       }
     }
   }
-  const rows: CategoryReviewRow[] = reviewRows.map((row) => ({
-    id: row.id,
-    date: row.date,
-    account: row.account,
-    amount: formatCents(row.amount),
-    description: row.description,
-    notes: row.notes ?? '',
-    firefly_category: row.fireflyCategory ?? '',
-    suggestion: previous.get(row.id)?.suggestion ?? '',
-    decision: previous.get(row.id)?.decision ?? '',
-  }));
+  const rows: CategoryReviewRow[] = reviewRows.map((row) => {
+    const before = previous.get(row.id);
+    // New notes (e.g. from a Venmo statement) are new evidence: ask again,
+    // unless the reviewer already chose something else.
+    const stale =
+      before && before.notes !== (row.notes ?? '') && before.decision === before.suggestion;
+    return {
+      id: row.id,
+      date: row.date,
+      account: row.account,
+      amount: formatCents(row.amount),
+      description: row.description,
+      notes: row.notes ?? '',
+      firefly_category: row.fireflyCategory ?? '',
+      suggestion: stale ? '' : (before?.suggestion ?? ''),
+      decision: stale ? '' : (before?.decision ?? ''),
+    };
+  });
   const categories = [
     ...config.categoryGroups.flatMap((g) => g.categories),
     ...config.incomeCategories,
@@ -296,6 +304,17 @@ export function printSourceReport(sources: Sources): void {
   );
   for (const [reason, count] of sources.skipped) {
     console.log(`  skipped ${count}: ${reason}`);
+  }
+  if (sources.venmo.statements > 0) {
+    console.log(
+      `Venmo: ${sources.venmo.notes - sources.venmo.unmatched.length} of ${sources.venmo.notes} ` +
+        `notes from ${sources.venmo.statements} statement(s) copied onto bank rows`,
+    );
+    for (const note of sources.venmo.unmatched) {
+      console.log(
+        `  no bank row for: ${note.date} ${money(note.amount).padStart(10)} ${note.note}`,
+      );
+    }
   }
   for (const check of sources.rawChecks) {
     console.log(

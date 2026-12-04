@@ -58,5 +58,6 @@
   ],
   "incomeCategories": ["Income"],
   "rawFiles": ["migration/raw/Checking - All-time.csv"],
-  "rolloverCategories": ["Reimbursable"]
+  "rolloverCategories": ["Reimbursable"],
+  "venmoStatements": ["migration/raw/venmo"]
 }

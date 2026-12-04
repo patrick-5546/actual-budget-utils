@@ -1,3 +1,5 @@
+import { daysBetween } from '../util/dates.ts';
+
 /** A transaction from one account's point of view, before it becomes an Actual transaction. */
 export interface SourceRow {
   /** Stable id used in the review files: `ff:<journal id>` or `raw:<file>:<row>`. */
@@ -22,10 +24,6 @@ export interface TransferPair {
   out: SourceRow;
   in: SourceRow;
 }
-
-const DAY_MS = 86_400_000;
-export const daysBetween = (a: string, b: string): number =>
-  Math.abs(Date.parse(a) - Date.parse(b)) / DAY_MS;
 
 /**
  * Pair Firefly's two-sided transfers: money leaving a cash account (paying a

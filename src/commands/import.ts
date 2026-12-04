@@ -1,0 +1,168 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import * as api from '@actual-app/api';
+import { withBudget } from '../actual/client.ts';
+import { type BankId, type BankRow, importedIds, parseBankFile } from '../banks/banks.ts';
+import { loadAccountsConfig } from '../config.ts';
+import { payeeMap, payeeName } from '../payees.ts';
+import { parseCsv } from '../util/csv.ts';
+
+type NewTransaction = Parameters<typeof api.importTransactions>[1][number];
+
+/**
+ * Cards first: a payment rule on the card side creates the transfer's other
+ * half in the cash account, which the cash account's own file then matches.
+ */
+const BANK_ORDER: readonly BankId[] = [
+  'chase',
+  'capitalone',
+  'citi',
+  'bilt',
+  'bmo',
+  'paypal',
+  'wealthfront',
+];
+
+interface Pending {
+  bank: BankId;
+  row: BankRow;
+  importedId: string;
+  /** Actual account on the other side of a move the file itself names. */
+  transferTo?: string;
+}
+
+function csvFiles(paths: readonly string[]): string[] {
+  return paths.flatMap((path) =>
+    statSync(path).isDirectory()
+      ? readdirSync(path)
+          .filter((name) => /\.csv$/i.test(name))
+          .sort()
+          .map((name) => join(path, name))
+      : [path],
+  );
+}
+
+/** Import bank CSV files into the budget (or, with dryRun, report what would change). */
+export async function importFiles(
+  paths: string[],
+  options: { dryRun?: boolean; since?: string; local?: string },
+): Promise<void> {
+  if (options.since && !/^\d{4}-\d{2}-\d{2}$/.test(options.since)) {
+    throw new Error(`--since must be a YYYY-MM-DD date, not ${options.since}`);
+  }
+  const files = csvFiles(paths);
+  if (files.length === 0) {
+    throw new Error('No CSV files to import');
+  }
+  const accounts = loadAccountsConfig().accounts;
+  const payees = payeeMap();
+  const byAccount = new Map<string, Pending[]>();
+  const skipped = new Map<string, number>();
+  const count = (reason: string, n = 1) => skipped.set(reason, (skipped.get(reason) ?? 0) + n);
+  const errors: string[] = [];
+  const unknownKeys = new Set<string>();
+
+  for (const file of files) {
+    let parsed: ReturnType<typeof parseBankFile>;
+    try {
+      parsed = parseBankFile(file, parseCsv(readFileSync(file, 'utf8')));
+    } catch (error) {
+      errors.push(`${basename(file)}: ${(error as Error).message}`);
+      continue;
+    }
+    for (const [reason, n] of Object.entries(parsed.skipped)) {
+      count(`${parsed.file}: ${reason}`, n);
+    }
+    const ids = importedIds(parsed.rows);
+    parsed.rows.forEach((row, i) => {
+      if (options.since && row.date < options.since) {
+        count(`before ${options.since}`);
+        return;
+      }
+      const account = accounts[row.accountKey];
+      if (!account) {
+        unknownKeys.add(row.accountKey);
+        return;
+      }
+      let transferTo: string | undefined;
+      if (row.transferTo) {
+        transferTo = accounts[row.transferTo];
+        if (!transferTo) {
+          count(`${parsed.file}: moves inside one account (${row.transferTo})`);
+          return;
+        }
+      }
+      const pending = byAccount.get(account) ?? [];
+      // Overlapping files repeat rows with the same import id; keep one.
+      if (!pending.some((p) => p.importedId === ids[i])) {
+        pending.push({ bank: parsed.bank, row, importedId: ids[i] as string, transferTo });
+      }
+      byAccount.set(account, pending);
+    });
+  }
+  if (errors.length > 0) {
+    throw new Error(`Nothing imported; fix or remove these files:\n  ${errors.join('\n  ')}`);
+  }
+  if (unknownKeys.size > 0) {
+    throw new Error(
+      `Nothing imported; add these account keys to config/accounts.json: ${[...unknownKeys].join(', ')}`,
+    );
+  }
+
+  const order = (pending: Pending[]) => Math.min(...pending.map((p) => BANK_ORDER.indexOf(p.bank)));
+  const ordered = [...byAccount].sort(([, a], [, b]) => order(a) - order(b));
+
+  const target = options.local
+    ? ({ kind: 'local', budgetId: options.local } as const)
+    : ({ kind: 'server' } as const);
+  await withBudget(target, async () => {
+    const accountIds = new Map((await api.getAccounts()).map((a) => [a.name, a.id]));
+    const accountId = (name: string): string => {
+      const id = accountIds.get(name);
+      if (!id) {
+        throw new Error(`The budget has no account named ${JSON.stringify(name)}`);
+      }
+      return id;
+    };
+    const transferPayees = new Map(
+      (await api.getPayees()).flatMap((p) => (p.transfer_acct ? [[p.transfer_acct, p.id]] : [])),
+    );
+    console.log(options.dryRun ? 'Dry run: nothing will change.' : 'Importing…');
+    for (const [account, pending] of ordered) {
+      const id = accountId(account);
+      const transactions: NewTransaction[] = pending.map(({ row, importedId, transferTo }) => ({
+        account: id,
+        date: row.date,
+        amount: row.amount,
+        imported_payee: row.payee,
+        imported_id: importedId,
+        cleared: true,
+        ...(transferTo
+          ? { payee: transferPayees.get(accountId(transferTo)) ?? null }
+          : { payee_name: payeeName(row.payee, payees) }),
+      }));
+      const result = await api.importTransactions(id, transactions, {
+        dryRun: Boolean(options.dryRun),
+        reimportDeleted: false,
+        payeeNameNormalization: 'original',
+      });
+      if (result.errors?.length) {
+        throw new Error(`${account}: ${JSON.stringify(result.errors)}`);
+      }
+      if (!options.dryRun) {
+        // A matched row is in the bank's file, so it has cleared.
+        for (const updated of result.updated) {
+          await api.updateTransaction(updated, { cleared: true });
+        }
+      }
+      const unchanged = pending.length - result.added.length - result.updated.length;
+      console.log(
+        `  ${account}: ${pending.length} rows, ${result.added.length} new, ` +
+          `${result.updated.length} matched existing transactions, ${unchanged} already imported`,
+      );
+    }
+  });
+  for (const [reason, n] of skipped) {
+    console.log(`  skipped ${n}: ${reason}`);
+  }
+}

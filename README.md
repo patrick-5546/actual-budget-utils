@@ -1,19 +1,135 @@
 # actual-budget-utils
 
-Scripts for [Actual Budget](https://actualbudget.org/): a one-time migration
-from Firefly III, a bank CSV importer, LLM category guessing, and a yearly
-budget summary. They use the official
-[`@actual-app/api`](https://actualbudget.org/docs/api/) package.
+Scripts for a self-hosted [Actual Budget](https://actualbudget.org/): a
+one-time migration of the Firefly III history, a bank CSV importer, LLM
+category guessing, and a yearly budget summary. They use the official
+[`@actual-app/api`](https://actualbudget.org/docs/api/) package, which works
+on a local, decrypted copy of the budget and syncs it with the server.
 
 ## Setup
 
 ```sh
-mise trust && make setup
+mise trust && make setup                 # Node and the lint tools, then npm ci
 cp .env.example .env && chmod 600 .env   # then fill it in
-node src/cli.ts doctor
+node src/cli.ts doctor                   # checks the settings below
 ```
+
+### `.env`
+
+| Variable                             | What it is                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------- |
+| `ACTUAL_SERVER_URL`                  | The Actual server's URL.                                                              |
+| `ACTUAL_API`                         | A budget-scoped API key: in the budget, **Settings → General → Security → API keys**. |
+| `ACTUAL_KEY`                         | The budget's end-to-end encryption password. Keep a copy in a password manager.       |
+| `ACTUAL_SYNC_ID`                     | The budget's sync ID: **Settings → Show advanced settings → Sync ID**.                |
+| `FIREFLY_III_URL`, `FIREFLY_III_PAT` | Only for the one-time migration.                                                      |
+
+The LLM commands use the signed-in [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)
+account; they run the CLI version pinned in `package.json`.
+
+### Private configuration
+
+Everything under `config/` except the `*.example.*` files is gitignored, as
+is `migration/`; none of it may be committed.
+
+- `config/accounts.json` maps each bank file's account key to an Actual
+  account. Keys are `<bank>` or `<bank>:<id>`, where the id is a card's last
+  four digits (Chase, from the file name; Capital One, from `Card No.`) or a
+  Wealthfront account name. A Wealthfront `Transfer` row whose description
+  is a mapped key (an investment account) imports as a transfer; other
+  `Transfer` rows move money between cash-account categories and are
+  skipped. PayPal's moves to PayPal Savings use `paypal:savings`.
+- `config/payees.csv` names payees: each row maps a payee key (the bank
+  description without store numbers and codes) to the payee name. Edit the
+  `payee` column freely; the importer uses it.
+- `config/category_hints.md` is free-form guidance for the LLM commands.
+- `config/migration.json` drives the migration (accounts, category groups,
+  the cutoff date, raw files).
+
+## Monthly workflow
+
+1. Download each bank's CSV into one folder. Don't open and re-save them in
+   Excel; it changes the date format and the importer refuses the file.
+   - PayPal: **Activity → Download**, with **Transaction type: Balance
+     affecting**. The other reports include authorizations that move no money.
+   - Wealthfront: the cash account's activity; its `Transfer` rows to
+     categories are skipped, transfers to the bond portfolio are kept.
+
+2. Preview, then import. Card files are imported before cash accounts, so a
+   card payment rule creates the transfer that the cash account's file then
+   matches:
+
+   ```sh
+   node src/cli.ts import ~/Downloads/statements --dry-run
+   node src/cli.ts import ~/Downloads/statements
+   ```
+
+   Re-importing a file adds nothing: each row gets a stable import id (the
+   bank's own, or one derived from its date, amount, description and position
+   among identical rows). Without one, Actual matches a row to an existing
+   transaction with the same amount within a week. `--since YYYY-MM-DD`
+   ignores older rows.
+
+3. Let Copilot categorize what the rules left uncategorized, then review the
+   guesses in Actual by searching `#ai-guess`; correcting one teaches Actual's
+   payee rules:
+
+   ```sh
+   node src/cli.ts guess-categories --dry-run
+   node src/cli.ts guess-categories
+   ```
+
+4. In Actual, **Reconcile** each account against its statement balance, then
+   budget the month.
+
+Once a year, `node src/cli.ts budget year-summary 2027` prints each
+category's budgeted, spent and +/- for the year.
+
+## Migration from Firefly III (one time)
+
+The migration is re-runnable: every step reads the Firefly snapshot and the
+review files and writes nothing to Firefly.
+
+```sh
+node src/cli.ts firefly export            # read-only snapshot of Firefly
+node src/cli.ts migrate suggest           # review files, with LLM suggestions
+# review the three files below
+node src/cli.ts migrate build --local     # rehearsal budget, verified
+node src/cli.ts migrate build --server --yes
+```
+
+`migrate suggest` keeps your edits when re-run and only fills in new rows:
+
+- `migration/review/transfers.csv`: Firefly's two-sided transfers paired
+  into linked Actual transfers (money leaving a cash account that arrives in
+  another account with the same amount within `transferWindowDays`). Set
+  `link` to `no` to unpair a row, or add a row with `link` = `yes` to pair
+  two transactions by hand.
+- `migration/review/categories.csv`: Firefly's workarounds (the unpaired
+  `Transfers` rows, withdrawals filed under `Income`, uncategorized rows).
+  Set `decision` to a category, `transfer:<account>` for an account Firefly
+  didn't have, or `uncategorized`.
+- `config/payees.csv`: payee names.
+
+`migrate build --local` writes a budget that only exists in `.cache/local`,
+and both builds finish with `migrate verify`'s checks: every account, month,
+category, transfer and budget amount against the dataset, and every account
+against Firefly. It also prints each account's balance on the cutoff, with
+the balance the raw bank files imply, to compare with your statements.
+`--server` only loads into a budget with no accounts yet.
+
+## Upgrading
+
+- `@actual-app/api` must match the server's version, and every command
+  checks: upgrade them together with
+  `npm install --save-exact @actual-app/api@<server version>`.
+- `@github/copilot` is pinned to the CLI version `@github/copilot-sdk`
+  expects (`node_modules/@github/copilot-sdk/dist/cliVersion.js`); bump them
+  together.
+- Dependabot proposes the other updates after a week.
 
 ## Development
 
-Run `make help` for the development commands, and `make check test` before
-committing.
+Node runs the TypeScript in `src/` directly. Run `make help` for the
+development commands, and `make check test` before committing. Tests use
+synthetic data only.

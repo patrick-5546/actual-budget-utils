@@ -19,9 +19,11 @@ updates:
     cooldown:
       default-days: 7
     # @actual-app/api must match the Actual server's version exactly, so it is
-    # upgraded by hand together with the server.
+    # upgraded by hand together with the server. @github/copilot is pinned to
+    # the CLI version @github/copilot-sdk expects (its dist/cliVersion.js).
     ignore:
       - dependency-name: "@actual-app/api"
+      - dependency-name: "@github/copilot"
     # Minor and patch updates come together; each major update comes on its own.
     groups:
       npm:

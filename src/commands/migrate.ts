@@ -6,11 +6,12 @@ import { withLlm } from '../llm/copilot.ts';
 import { loadMigrationConfig } from '../migration/config.ts';
 import { buildDataset } from '../migration/dataset.ts';
 import { budgetIsEmpty, loadDataset } from '../migration/load.ts';
-import { payeeMap, readCategoryReview, unlinkedPairs } from '../migration/review.ts';
+import { readCategoryReview, transferOverrides } from '../migration/review.ts';
 import { buildRules } from '../migration/rules.ts';
 import { collectSources } from '../migration/sources.ts';
 import { printSourceReport, writeReviewFiles } from '../migration/suggest.ts';
 import { verifyBudget } from '../migration/verify.ts';
+import { payeeMap } from '../payees.ts';
 
 export async function migrateSuggest(options: { model: string; llm: boolean }): Promise<void> {
   if (options.llm) {
@@ -26,7 +27,7 @@ function prepare() {
   const sources = collectSources(snapshot, config, loadAccountsConfig());
   const dataset = buildDataset(snapshot, config, sources, {
     byRow: new Map(readCategoryReview().map((row) => [row.id, row.decision])),
-    unlinked: unlinkedPairs(),
+    transfers: transferOverrides(),
     payees: payeeMap(),
   });
   const { rules, notes } = buildRules(snapshot, config, dataset);

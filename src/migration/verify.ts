@@ -139,7 +139,9 @@ export async function verifyBudget(
 
   const fileBalances = new Map(sources.rawChecks.map((c) => [c.account, c.fileBalance]));
   console.log(`\nBalances on ${config.cutoff} (compare with your statements):`);
-  console.log(`  ${'account'.padEnd(42)} ${'Actual'.padStart(12)} ${'Firefly'.padStart(12)} ${'bank file'.padStart(12)}`);
+  console.log(
+    `  ${'account'.padEnd(42)} ${'Actual'.padStart(12)} ${'Firefly'.padStart(12)} ${'bank file'.padStart(12)}`,
+  );
   for (const account of config.accounts) {
     const firefly = fireflyTotal.get(account.name);
     const file = fileBalances.get(account.name);

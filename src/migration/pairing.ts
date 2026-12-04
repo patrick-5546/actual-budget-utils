@@ -54,7 +54,8 @@ export function pairTransfers(
     }
   }
   candidates.sort(
-    (a, b) => a.gap - b.gap || a.out.date.localeCompare(b.out.date) || a.out.id.localeCompare(b.out.id),
+    (a, b) =>
+      a.gap - b.gap || a.out.date.localeCompare(b.out.date) || a.out.id.localeCompare(b.out.id),
   );
   const used = new Set<string>();
   const pairs: TransferPair[] = [];

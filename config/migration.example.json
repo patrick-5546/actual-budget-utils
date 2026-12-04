@@ -2,9 +2,23 @@
   "cutoff": "2026-09-30",
   "transferWindowDays": 7,
   "accounts": [
-    { "name": "Bank Cash", "firefly": "Bank Checking", "group": "Cash", "kind": "cash" },
-    { "name": "Savings", "group": "Cash", "kind": "cash" },
-    { "name": "Rewards Card", "firefly": "Rewards Card", "group": "Credit Cards", "kind": "card" },
+    {
+      "name": "Bank Cash",
+      "firefly": "Bank Checking",
+      "group": "Cash",
+      "kind": "cash"
+    },
+    {
+      "name": "Savings",
+      "group": "Cash",
+      "kind": "cash"
+    },
+    {
+      "name": "Rewards Card",
+      "firefly": "Rewards Card",
+      "group": "Credit Cards",
+      "kind": "card"
+    },
     {
       "name": "Old Checking",
       "firefly": "Old Checking",
@@ -16,14 +30,27 @@
       "name": "Brokerage",
       "group": "Investments",
       "kind": "investment",
-      "offBudget": true
+      "offBudget": true,
+      "aliases": ["Brokerage Moneyline"]
     }
   ],
   "categoryGroups": [
-    { "name": "Essentials", "categories": ["Housing & Utilities", "Groceries"] },
-    { "name": "Lifestyle", "categories": ["Food & Drink", "Gifts"] },
-    { "name": "Savings & Investing", "categories": ["Emergency Fund", "Investing"] },
-    { "name": "One-off", "categories": ["Taxes"] }
+    {
+      "name": "Essentials",
+      "categories": ["Housing & Utilities", "Groceries"]
+    },
+    {
+      "name": "Lifestyle",
+      "categories": ["Food & Drink", "Gifts"]
+    },
+    {
+      "name": "Savings & Investing",
+      "categories": ["Emergency Fund", "Investing"]
+    },
+    {
+      "name": "One-off",
+      "categories": ["Taxes"]
+    }
   ],
   "incomeCategories": ["Income"],
   "rawFiles": ["migration/raw/Checking - All-time.csv"]

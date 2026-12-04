@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { approveAll, CopilotClient } from '@github/copilot-sdk';
 import { z } from 'zod';
 
@@ -38,8 +39,20 @@ export class Llm {
   }
 
   static async start(model = DEFAULT_MODEL): Promise<Llm> {
-    const client = new CopilotClient();
-    await client.start();
+    // @github/copilot is pinned to the CLI version this SDK speaks to; without
+    // COPILOT_AUTO_UPDATE=false it would hand off to a newer installed CLI.
+    const cliPath = createRequire(import.meta.url).resolve('@github/copilot/npm-loader.js');
+    const client = new CopilotClient({
+      env: { ...process.env, COPILOT_CLI_PATH: cliPath, COPILOT_AUTO_UPDATE: 'false' },
+    });
+    try {
+      await client.start();
+    } catch (error) {
+      throw new Error(
+        `${(error as Error).message} (@github/copilot must be the version that ` +
+          '@github/copilot-sdk expects: see node_modules/@github/copilot-sdk/dist/cliVersion.js)',
+      );
+    }
     return new Llm(client, model);
   }
 

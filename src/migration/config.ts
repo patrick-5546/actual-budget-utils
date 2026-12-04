@@ -18,6 +18,8 @@ const MigrationAccount = z.object({
   kind: z.enum(['cash', 'card', 'investment']),
   offBudget: z.boolean().default(false),
   closed: z.boolean().default(false),
+  /** Text that names this account in other accounts' descriptions (helps the LLM). */
+  aliases: z.array(z.string()).default([]),
 });
 export type MigrationAccount = z.infer<typeof MigrationAccount>;
 
@@ -54,6 +56,8 @@ export function loadMigrationConfig(): MigrationConfig {
     );
   }
   const config = MigrationConfig.parse(JSON.parse(readFileSync(MIGRATION_CONFIG_PATH, 'utf8')));
-  config.rawFiles = config.rawFiles.map((file) => (isAbsolute(file) ? file : join(REPO_ROOT, file)));
+  config.rawFiles = config.rawFiles.map((file) =>
+    isAbsolute(file) ? file : join(REPO_ROOT, file),
+  );
   return config;
 }

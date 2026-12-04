@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
+import { yearSummary } from './commands/budget.ts';
 import { doctor } from './commands/doctor.ts';
 import { fireflyExport } from './commands/firefly-export.ts';
+import { guessCategories } from './commands/guess-categories.ts';
+import { importFiles } from './commands/import.ts';
 import { migrateBuild, migrateSuggest, migrateVerify } from './commands/migrate.ts';
 import { DEFAULT_MODEL } from './llm/copilot.ts';
 
@@ -42,6 +45,34 @@ migrate
   .description('re-check a built budget against the dataset and Firefly')
   .option('--local <budgetId>', 'check a local rehearsal budget instead of the server one')
   .action(migrateVerify);
+
+program
+  .command('import')
+  .description('import bank CSV files (or every CSV in a folder) into the budget')
+  .argument('<paths...>', 'CSV files or folders')
+  .option('--dry-run', 'show what would be added and matched without changing anything')
+  .option('--since <date>', 'ignore rows dated before YYYY-MM-DD')
+  .option('--local <budgetId>', 'use a local rehearsal budget instead of the server one')
+  .action(importFiles);
+
+program
+  .command('guess-categories')
+  .description('ask Copilot to categorize uncategorized transactions, tagged #ai-guess for review')
+  .option('--since <date>', 'only transactions from YYYY-MM-DD on')
+  .option('--model <id>', 'Copilot model', DEFAULT_MODEL)
+  .option('--dry-run', 'print the guesses without changing anything')
+  .option('--list-models', 'list the Copilot models you can use')
+  .option('--local <budgetId>', 'use a local rehearsal budget instead of the server one')
+  .action(guessCategories);
+
+program
+  .command('budget')
+  .description('budget reports')
+  .command('year-summary')
+  .description("a year's budgeted, spent and +/- per category")
+  .argument('<year>', 'calendar year, e.g. 2026')
+  .option('--local <budgetId>', 'use a local rehearsal budget instead of the server one')
+  .action(yearSummary);
 
 try {
   await program.parseAsync();

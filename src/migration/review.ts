@@ -1,15 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { CONFIG_DIR, MIGRATION_DIR } from '../config.ts';
-import { parseCsv, toCsv } from '../util/csv.ts';
+import { join } from 'node:path';
+import { MIGRATION_DIR } from '../config.ts';
+import { type CsvRecord, readCsvFile as read, writeCsvFile as write } from '../util/csv.ts';
 
-/** Raw description key → payee name. Kept after the migration: the importer uses it too. */
-export const PAYEES_PATH = join(CONFIG_DIR, 'payees.csv');
 export const REVIEW_DIR = join(MIGRATION_DIR, 'review');
 export const TRANSFERS_REVIEW_PATH = join(REVIEW_DIR, 'transfers.csv');
 export const CATEGORIES_REVIEW_PATH = join(REVIEW_DIR, 'categories.csv');
 
-const PAYEE_COLUMNS = ['key', 'payee', 'count', 'example'] as const;
 const TRANSFER_COLUMNS = [
   'link',
   'out_id',
@@ -34,53 +30,28 @@ const CATEGORY_COLUMNS = [
   'decision',
 ] as const;
 
-type Row<Columns extends readonly string[]> = Record<Columns[number], string>;
-export type PayeeRow = Row<typeof PAYEE_COLUMNS>;
-export type TransferReviewRow = Row<typeof TRANSFER_COLUMNS>;
-export type CategoryReviewRow = Row<typeof CATEGORY_COLUMNS>;
-
-function read<Columns extends readonly string[]>(
-  path: string,
-  columns: Columns,
-): Row<Columns>[] {
-  if (!existsSync(path)) {
-    return [];
-  }
-  const { header, rows } = parseCsv(readFileSync(path, 'utf8'));
-  const missing = columns.filter((c) => !header.includes(c));
-  if (missing.length > 0) {
-    throw new Error(`${path} is missing column(s) ${missing.join(', ')}`);
-  }
-  return rows as Row<Columns>[];
-}
-
-function write(path: string, rows: readonly Record<string, unknown>[], columns: readonly string[]) {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, toCsv(rows, columns), { mode: 0o600 });
-}
-
-export const readPayees = (path = PAYEES_PATH): PayeeRow[] => read(path, PAYEE_COLUMNS);
-export const writePayees = (rows: readonly PayeeRow[]) => write(PAYEES_PATH, rows, PAYEE_COLUMNS);
-
-/** Payee key → payee name, skipping keys whose name is still blank. */
-export function payeeMap(path = PAYEES_PATH): Map<string, string> {
-  return new Map(
-    readPayees(path).flatMap((row) => (row.payee.trim() ? [[row.key, row.payee.trim()]] : [])),
-  );
-}
+export type TransferReviewRow = CsvRecord<typeof TRANSFER_COLUMNS>;
+export type CategoryReviewRow = CsvRecord<typeof CATEGORY_COLUMNS>;
 
 export const readTransferReview = (): TransferReviewRow[] =>
   read(TRANSFERS_REVIEW_PATH, TRANSFER_COLUMNS);
 export const writeTransferReview = (rows: readonly TransferReviewRow[]) =>
   write(TRANSFERS_REVIEW_PATH, rows, TRANSFER_COLUMNS);
 
-/** Pairs the reviewer unlinked (`link` set to `no`), as `out_id|in_id`. */
-export function unlinkedPairs(): Set<string> {
-  return new Set(
-    readTransferReview()
-      .filter((row) => /^(n|no|false|0)$/i.test(row.link.trim()))
-      .map((row) => `${row.out_id}|${row.in_id}`),
-  );
+export interface TransferOverrides {
+  /** `out_id|in_id` of pairs the reviewer unlinked (`link` set to `no`). */
+  unlinked: Set<string>;
+  /** `out_id|in_id` of every pair marked `link` = `yes`, including ones added by hand. */
+  linked: Set<string>;
+}
+
+export function transferOverrides(): TransferOverrides {
+  const rows = readTransferReview();
+  const key = (row: TransferReviewRow) => `${row.out_id}|${row.in_id}`;
+  return {
+    unlinked: new Set(rows.filter((r) => /^(n|no|false|0)$/i.test(r.link.trim())).map(key)),
+    linked: new Set(rows.filter((r) => /^(y|yes|true|1)$/i.test(r.link.trim())).map(key)),
+  };
 }
 
 export const readCategoryReview = (): CategoryReviewRow[] =>

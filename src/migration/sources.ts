@@ -155,7 +155,9 @@ export function collectSources(
           file,
           accountName,
           regular,
-          firefly.filter((r) => r.account === accountName && !superseded.has(r.id) && !r.openingBalance),
+          firefly.filter(
+            (r) => r.account === accountName && !superseded.has(r.id) && !r.openingBalance,
+          ),
         ),
         fileBalance,
       });

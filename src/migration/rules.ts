@@ -59,9 +59,17 @@ export function buildRules(
     for (const trigger of rule.triggers.filter((t) => t.active && t.value)) {
       const value = trigger.value ?? '';
       if (trigger.type === 'description_starts') {
-        conditions.push({ field: 'imported_payee', op: 'matches', value: `^${escapeRegex(value)}` });
+        conditions.push({
+          field: 'imported_payee',
+          op: 'matches',
+          value: `^${escapeRegex(value)}`,
+        });
       } else if (trigger.type === 'description_ends') {
-        conditions.push({ field: 'imported_payee', op: 'matches', value: `${escapeRegex(value)}$` });
+        conditions.push({
+          field: 'imported_payee',
+          op: 'matches',
+          value: `${escapeRegex(value)}$`,
+        });
       } else if (trigger.type === 'description_contains') {
         conditions.push({ field: 'imported_payee', op: 'contains', value });
       } else if (trigger.type === 'description_is') {

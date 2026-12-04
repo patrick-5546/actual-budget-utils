@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { FireflySnapshot } from '../firefly/snapshot.ts';
+import { payeeName } from '../payees.ts';
 import { parseCents } from '../util/money.ts';
 import type { MigrationAccount, MigrationConfig } from './config.ts';
 import { pairTransfers, type SourceRow, type TransferPair } from './pairing.ts';
-import { payeeKey, titleCase } from './payees.ts';
+import type { TransferOverrides } from './review.ts';
 import type { Sources } from './sources.ts';
 
 export const STARTING_BALANCES_CATEGORY = 'Starting Balances';
@@ -54,8 +55,8 @@ export interface Dataset {
 export interface Decisions {
   /** Review row id → decision (category name, `transfer:<account>`, or `uncategorized`). */
   byRow: Map<string, string>;
-  /** `out_id|in_id` of pairs the reviewer unlinked. */
-  unlinked: ReadonlySet<string>;
+  /** Transfer pairs the reviewer unlinked or linked by hand. */
+  transfers: TransferOverrides;
   /** Payee key → payee name. */
   payees: ReadonlyMap<string, string>;
 }
@@ -64,13 +65,33 @@ export interface Decisions {
 export function reviewScope(
   sources: Sources,
   config: MigrationConfig,
-  unlinked: ReadonlySet<string>,
+  overrides: TransferOverrides,
 ): { pairs: TransferPair[]; reviewRows: SourceRow[] } {
   const cash = new Set(config.accounts.filter((a) => a.kind === 'cash').map((a) => a.name));
   const transfers = sources.firefly.filter((r) => r.fireflyCategory === config.transfersCategory);
-  const paired = pairTransfers(transfers, (account) => cash.has(account), config.transferWindowDays);
-  const pairs = paired.pairs.filter((p) => !unlinked.has(`${p.out.id}|${p.in.id}`));
+  const paired = pairTransfers(
+    transfers,
+    (account) => cash.has(account),
+    config.transferWindowDays,
+  );
+  const pairs = paired.pairs.filter((p) => !overrides.unlinked.has(`${p.out.id}|${p.in.id}`));
   const pairedIds = new Set(pairs.flatMap((p) => [p.out.id, p.in.id]));
+  // Pairs the reviewer added to transfers.csv by hand.
+  const byId = new Map(sources.firefly.map((r) => [r.id, r]));
+  for (const key of overrides.linked) {
+    const [outId = '', inId = ''] = key.split('|');
+    const out = byId.get(outId);
+    const incoming = byId.get(inId);
+    if (pairedIds.has(outId) || pairedIds.has(inId)) {
+      continue;
+    }
+    if (!out || !incoming || out.amount !== -incoming.amount || out.account === incoming.account) {
+      throw new Error(`transfers.csv links ${key}, which aren't two halves of one transfer`);
+    }
+    pairs.push({ out, in: incoming });
+    pairedIds.add(outId);
+    pairedIds.add(inId);
+  }
   const reviewRows = sources.firefly.filter(
     (r) =>
       !r.openingBalance &&
@@ -102,10 +123,7 @@ export function buildDataset(
     }
     return name;
   };
-  const payee = (description: string): string => {
-    const key = payeeKey(description);
-    return decisions.payees.get(key) ?? titleCase(key);
-  };
+  const payee = (description: string): string => payeeName(description, decisions.payees);
   const account = (name: string): MigrationAccount => {
     const found = accounts.get(name);
     if (!found) {
@@ -153,7 +171,7 @@ export function buildDataset(
     });
   };
 
-  const { pairs, reviewRows } = reviewScope(sources, config, decisions.unlinked);
+  const { pairs, reviewRows } = reviewScope(sources, config, decisions.transfers);
   for (const pair of pairs) {
     pushTransfer(pair.out, pair.in.account, pair.in);
   }
@@ -222,7 +240,10 @@ export function buildDataset(
   }
 
   const addedCategories = [...added].sort();
-  const categoryGroups = config.categoryGroups.map((g) => ({ ...g, categories: [...g.categories] }));
+  const categoryGroups = config.categoryGroups.map((g) => ({
+    ...g,
+    categories: [...g.categories],
+  }));
   if (addedCategories.length > 0) {
     const group = categoryGroups.find((g) => g.name === config.newCategoryGroup);
     if (group) {

@@ -1,24 +1,27 @@
 import { loadAccountsConfig, loadCategoryHints } from '../config.ts';
 import { readSnapshot } from '../firefly/snapshot.ts';
 import type { Llm } from '../llm/copilot.ts';
+import {
+  PAYEES_PATH,
+  type PayeeRow,
+  payeeKey,
+  readPayees,
+  titleCase,
+  writePayees,
+} from '../payees.ts';
 import { formatCents } from '../util/money.ts';
-import { loadMigrationConfig, type MigrationConfig } from './config.ts';
+import { loadMigrationConfig, type MigrationAccount, type MigrationConfig } from './config.ts';
 import { reviewScope, TRANSFER_DECISION, UNCATEGORIZED_DECISION } from './dataset.ts';
 import { daysBetween, type SourceRow } from './pairing.ts';
-import { payeeKey, titleCase } from './payees.ts';
 import {
   CATEGORIES_REVIEW_PATH,
   type CategoryReviewRow,
-  PAYEES_PATH,
-  type PayeeRow,
   readCategoryReview,
-  readPayees,
   readTransferReview,
   TRANSFERS_REVIEW_PATH,
   type TransferReviewRow,
-  unlinkedPairs,
+  transferOverrides,
   writeCategoryReview,
-  writePayees,
   writeTransferReview,
 } from './review.ts';
 import { collectSources, type Sources } from './sources.ts';
@@ -39,13 +42,14 @@ export async function writeReviewFiles(llm: Llm | undefined): Promise<void> {
   const snapshot = readSnapshot();
   const config = loadMigrationConfig();
   const sources = collectSources(snapshot, config, loadAccountsConfig());
-  const { pairs, reviewRows } = reviewScope(sources, config, unlinkedPairs());
+  const overrides = transferOverrides();
+  const { pairs, reviewRows } = reviewScope(sources, config, overrides);
 
   // Transfers: keep the reviewer's link column, add new pairs as linked.
   const previousLinks = new Map(
     readTransferReview().map((row) => [`${row.out_id}|${row.in_id}`, row.link]),
   );
-  const unlinked = [...unlinkedPairs()];
+  const unlinked = [...overrides.unlinked];
   const transferRows: TransferReviewRow[] = pairs.map((p) => ({
     link: previousLinks.get(`${p.out.id}|${p.in.id}`) ?? 'yes',
     out_id: p.out.id,
@@ -65,7 +69,9 @@ export async function writeReviewFiles(llm: Llm | undefined): Promise<void> {
     }
   }
   writeTransferReview(transferRows);
-  console.log(`${TRANSFERS_REVIEW_PATH}: ${pairs.length} linked pairs, ${unlinked.length} unlinked`);
+  console.log(
+    `${TRANSFERS_REVIEW_PATH}: ${pairs.length} linked pairs, ${unlinked.length} unlinked`,
+  );
 
   await writePayeeReview(sources, llm);
   await writeCategoryReviewFile(sources, config, reviewRows, llm);
@@ -73,24 +79,27 @@ export async function writeReviewFiles(llm: Llm | undefined): Promise<void> {
 }
 
 async function writePayeeReview(sources: Sources, llm: Llm | undefined): Promise<void> {
-  const counts = new Map<string, { count: number; example: string }>();
+  const counts = new Map<string, { count: number; examples: Set<string> }>();
   for (const row of [...sources.firefly, ...sources.raw]) {
     if (row.openingBalance || row.transferTo) {
       continue;
     }
     const key = payeeKey(row.description);
-    const entry = counts.get(key) ?? { count: 0, example: row.description };
+    const entry = counts.get(key) ?? { count: 0, examples: new Set<string>() };
     entry.count += 1;
+    if (entry.examples.size < 3) {
+      entry.examples.add(row.description.trim());
+    }
     counts.set(key, entry);
   }
   const previous = new Map(readPayees().map((row) => [row.key, row]));
   const rows: PayeeRow[] = [...counts]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, { count, example }]) => ({
+    .map(([key, { count, examples }]) => ({
       key,
       payee: previous.get(key)?.payee ?? '',
       count: String(count),
-      example,
+      example: [...examples].join(' | '),
     }));
   // Keep keys the reviewer added that the history doesn't have (e.g. for the importer).
   for (const [key, row] of previous) {
@@ -117,16 +126,17 @@ async function writePayeeReview(sources: Sources, llm: Llm | undefined): Promise
 
 function payeePrompt(rows: readonly PayeeRow[]): string {
   const lines = rows.map(
-    (row) => `- ${JSON.stringify(row.key)} (e.g. ${JSON.stringify(row.example)}, ${row.count}×)`,
+    (row) => `- ${JSON.stringify(row.key)} (${row.count}×, e.g. ${row.example})`,
   );
   return [
     'You are cleaning up payee names for a personal budgeting app. Each line is a normalized',
-    "bank transaction description (the KEY), an example of the bank's raw text, and how many",
-    'transactions use it. Give each KEY the short, clean name a person would want to see as the',
+    'bank transaction description (the KEY), how many transactions use it, and examples of the',
+    "bank's raw text. Give each KEY the short, clean name a person would want to see as the",
     'payee: the merchant, company or person (e.g. "AMAZON MKTPL" → "Amazon", "STARBUCKS" →',
     '"Starbucks", "CHASE CREDIT CRD-AUTOPAY" → "Chase Credit Card", "VENMO-CASHOUT" →',
-    '"Venmo"). Give keys for the same merchant the same name. Keep people\'s names, in title',
-    'case. Never invent details that the text does not contain.',
+    '"Venmo"). The name must fit every example of its key, so a key shared by several',
+    'locations gets the name they have in common. Give keys for the same merchant the same',
+    "name. Keep people's names, in title case. Never invent details the text doesn't contain.",
     '',
     'Respond with ONLY a JSON object mapping each KEY, exactly as given, to its name.',
     '',
@@ -157,7 +167,8 @@ async function writeCategoryReviewFile(
     ...config.categoryGroups.flatMap((g) => g.categories),
     ...config.incomeCategories,
   ];
-  const targets = config.accounts.filter((a) => !a.firefly).map((a) => a.name);
+  const targetAccounts = config.accounts.filter((a) => !a.firefly);
+  const targets = targetAccounts.map((a) => a.name);
   const allowed = new Set([
     ...categories,
     ...targets.map((t) => `${TRANSFER_DECISION}${t}`),
@@ -173,7 +184,7 @@ async function writeCategoryReviewFile(
         batch.map((row) => byId.get(row.id) as SourceRow),
         sources,
         categories,
-        targets,
+        targetAccounts,
       );
       const answer = await llm.askJson(prompt);
       for (const row of batch) {
@@ -196,7 +207,7 @@ function categoryPrompt(
   rows: readonly SourceRow[],
   sources: Sources,
   categories: readonly string[],
-  targets: readonly string[],
+  targets: readonly MigrationAccount[],
 ): string {
   const everything = [...sources.firefly, ...sources.raw];
   const line = (row: SourceRow): string => {
@@ -227,17 +238,28 @@ function categoryPrompt(
     'refunds, purchases made for someone who paid them back, and moves to untracked accounts',
     'under "Transfers", and some large one-off purchases under "Income", to keep them out of',
     'their budgets. In Actual, a reimbursement or refund gets the same expense category as the',
-    'purchase it pays back (it then reduces that category\'s spending); a purchase made for',
+    "purchase it pays back (it then reduces that category's spending); a purchase made for",
     'someone else gets the category of what was bought; money moving to or from an investment',
     'or savings account is a transfer.',
     '',
     'For each transaction choose exactly one of:',
     ...categories.map((c) => `- ${c}`),
-    ...targets.map((t) => `- ${TRANSFER_DECISION}${t}`),
-    `- ${UNCATEGORIZED_DECISION} (only when nothing fits)`,
+    ...targets.map(
+      (t) =>
+        `- ${TRANSFER_DECISION}${t.name}` +
+        (t.aliases.length > 0
+          ? ` (only when the description contains ${t.aliases.map((a) => JSON.stringify(a)).join(' or ')})`
+          : ''),
+    ),
+    `- ${UNCATEGORIZED_DECISION} (when you can't tell; the user decides)`,
     '',
     "Use the notes (the user's own words) and transactions of the same amount nearby as",
-    'evidence. Positive amounts are money coming in.',
+    'evidence. Positive amounts are money coming in. Venmo is an app for paying people: a Venmo',
+    'payment or cashout is spending, a reimbursement, or money for something sold, never a',
+    'transfer. Small account-verification deposits and withdrawals ("Account Verify",',
+    '"Acctverify", "Penny Test") cancel out: use Income. Moves to or from bank accounts that',
+    'are not listed above (e.g. "Capital One (Account ****1234)", wire transfers) are',
+    `${UNCATEGORIZED_DECISION}.`,
     ...(hints ? ['', 'User hints:', hints] : []),
     '',
     'Respond with ONLY a JSON object mapping each id to its choice, spelled exactly as listed.',
@@ -261,10 +283,14 @@ export function printSourceReport(sources: Sources): void {
         `${check.onlyInFile.length} only in the file, ${check.onlyInFirefly.length} only in Firefly`,
     );
     for (const row of check.onlyInFile) {
-      console.log(`  only in file:    ${row.date} ${money(row.amount).padStart(10)} ${row.description}`);
+      console.log(
+        `  only in file:    ${row.date} ${money(row.amount).padStart(10)} ${row.description}`,
+      );
     }
     for (const row of check.onlyInFirefly) {
-      console.log(`  only in Firefly: ${row.date} ${money(row.amount).padStart(10)} ${row.description}`);
+      console.log(
+        `  only in Firefly: ${row.date} ${money(row.amount).padStart(10)} ${row.description}`,
+      );
     }
   }
 }

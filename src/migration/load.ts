@@ -31,7 +31,10 @@ export async function loadDataset(
   const categoryIds = new Map((income.categories ?? []).map((c) => [c.name, c.id]));
   for (const name of dataset.incomeCategories) {
     if (!categoryIds.has(name)) {
-      categoryIds.set(name, await api.createCategory({ name, group_id: income.id, is_income: true }));
+      categoryIds.set(
+        name,
+        await api.createCategory({ name, group_id: income.id, is_income: true }),
+      );
     }
   }
   for (const group of dataset.categoryGroups) {
@@ -136,7 +139,11 @@ export async function loadDataset(
         field: c.field,
         op: c.op,
         value:
-          c.field === 'account' ? accountId(c.value) : c.field === 'payee' ? payeeId(c.value) : c.value,
+          c.field === 'account'
+            ? accountId(c.value)
+            : c.field === 'payee'
+              ? payeeId(c.value)
+              : c.value,
       })),
       actions: rule.actions.map((a) => ({
         op: 'set',

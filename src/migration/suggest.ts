@@ -118,6 +118,7 @@ async function writePayeeReview(sources: Sources, llm: Llm | undefined): Promise
       }
     }
   }
+  rows.sort((a, b) => Number(b.count) - Number(a.count) || a.key.localeCompare(b.key));
   writePayees(rows);
   console.log(
     `${PAYEES_PATH}: ${rows.length} payee keys, ${rows.filter((r) => !r.payee.trim()).length} unnamed`,
@@ -198,6 +199,13 @@ async function writeCategoryReviewFile(
       }
     }
   }
+  // Rows that still need a person first, then newest first.
+  rows.sort(
+    (a, b) =>
+      Number(b.decision === UNCATEGORIZED_DECISION || !b.decision) -
+        Number(a.decision === UNCATEGORIZED_DECISION || !a.decision) ||
+      b.date.localeCompare(a.date),
+  );
   writeCategoryReview(rows);
   const undecided = rows.filter((row) => !row.decision.trim()).length;
   console.log(`${CATEGORIES_REVIEW_PATH}: ${rows.length} rows to review, ${undecided} undecided`);

@@ -1,0 +1,27 @@
+{
+  "name": "actual-budget-utils",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Migrate from Firefly III to Actual Budget, and import, categorize and summarize transactions in Actual.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "cli": "node src/cli.ts"
+  },
+  "dependencies": {
+    "@actual-app/api": "26.12.0",
+    "@github/copilot-sdk": "^1.0.34",
+    "commander": "^15.1.0",
+    "csv-parse": "^7.0.3",
+    "csv-stringify": "^6.9.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

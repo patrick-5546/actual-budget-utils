@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseDate } from './dates.ts';
+
+test('parseDate reads both export formats', () => {
+  assert.equal(parseDate('2026-09-30', 'Y-m-d'), '2026-09-30');
+  assert.equal(parseDate('9/3/2026', 'n/j/Y'), '2026-09-03');
+  assert.equal(parseDate(' 12/31/2025 ', 'n/j/Y'), '2025-12-31');
+});
+
+test('parseDate refuses a changed format or an impossible date', () => {
+  assert.throws(() => parseDate('9/3/2026', 'Y-m-d'), /doesn't match/);
+  assert.throws(() => parseDate('2026-09-30', 'n/j/Y'), /doesn't match/);
+  assert.throws(() => parseDate('2/30/2026', 'n/j/Y'), /calendar date/);
+});

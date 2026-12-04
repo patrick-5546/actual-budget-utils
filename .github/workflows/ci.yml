@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to a pull request supersedes its run in progress; runs on main all finish.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MISE_VERSION: 2026.11.14
+
+jobs:
+  check:
+    name: Lint, type-check and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Installs the tools that mise.lock pins, Node among them.
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        with:
+          version: ${{ env.MISE_VERSION }}
+      - name: Install the locked npm packages
+        run: npm ci
+      - name: Lint and type-check
+        env:
+          # zizmor's online audits check the pinned actions against GitHub.
+          GH_TOKEN: ${{ github.token }}
+        run: make check
+      - name: Test
+        run: make test

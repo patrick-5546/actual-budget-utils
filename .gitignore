@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Private files: secrets, personal configuration, and every input or output
+# that contains real financial data. Committed *.example files show the shape.
+.env
+config/*
+!config/*.example.*
+migration/
+.cache/
+
+# Tool caches
+.rumdl_cache/

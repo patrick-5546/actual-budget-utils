@@ -1,0 +1,24 @@
+# The tools that mise installs for this repo, locally and in CI.
+#
+# - Run `mise trust` once in a new clone, then `make setup`.
+# - mise.lock pins each tool. Update them with `mise upgrade`, or update
+#   mise.lock with `mise lock` after editing this file.
+# - CI installs these with jdx/mise-action.
+#
+# See https://mise.jdx.dev/configuration.html
+min_version = "2026.11.8"
+
+[settings]
+# Upgrade only to releases at least a week old, as Dependabot's cooldown does:
+# most compromised releases are found and pulled within days.
+minimum_release_age = "7d"
+# The platforms that mise.lock has downloads for. To set up another kind of
+# machine, add its platform and run `mise lock`.
+lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
+
+[tools]
+node = "26.13.1"
+rumdl = "0.3.7"
+typos = "1.52.2"
+actionlint = "1.7.12"
+zizmor = "1.33.1"

@@ -1,0 +1,28 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Wait a week before adopting a release, as mise's minimum_release_age does:
+    # most compromised releases are found and pulled within days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # @actual-app/api must match the Actual server's version exactly, so it is
+    # upgraded by hand together with the server.
+    ignore:
+      - dependency-name: "@actual-app/api"
+    # Minor and patch updates come together; each major update comes on its own.
+    groups:
+      npm:
+        update-types: [minor, patch]

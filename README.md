@@ -118,6 +118,12 @@ against Firefly. It also prints each account's balance on the cutoff, with
 the balance the raw bank files imply, to compare with your statements.
 `--server` only loads into a budget with no accounts yet.
 
+After the server build, import your past bank CSVs once
+(`node src/cli.ts import --dry-run <files>`, then without `--dry-run`). Rows
+that match the migrated history just gain an import id; the few new ones are
+transactions Firefly's importer dropped, such as identical purchases on the
+same day.
+
 ## Upgrading
 
 - `@actual-app/api` must match the server's version, and every command

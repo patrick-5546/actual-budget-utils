@@ -153,9 +153,14 @@ export async function verifyBudget(
     );
   }
 
+  const onBudget = new Set(config.accounts.filter((a) => !a.offBudget).map((a) => a.name));
+  const uncategorized = rows.filter(
+    (r) => !r.category && !r.transferId && onBudget.has(r.account),
+  ).length;
   console.log(
     `\n${rows.length} transactions (${transfers / 2} transfers), ${dataset.budgets.length} budget ` +
-      `amounts, ${dataset.undecided.length} rows left uncategorized for review` +
+      `amounts, ${uncategorized} on-budget transactions without a category, ` +
+      `${dataset.undecided.length} review rows without a decision` +
       (dataset.addedCategories.length > 0
         ? `, categories added from the review: ${dataset.addedCategories.join(', ')}`
         : ''),

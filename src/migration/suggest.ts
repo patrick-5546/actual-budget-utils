@@ -38,7 +38,10 @@ const money = (cents: number): string => `${cents > 0 ? '+' : ''}${formatCents(c
  * transfer pairs) and migration/review/categories.csv (real categories for
  * Firefly's workarounds). With an Llm, new entries get suggestions.
  */
-export async function writeReviewFiles(llm: Llm | undefined): Promise<void> {
+export async function writeReviewFiles(
+  llm: Llm | undefined,
+  { refresh = false }: { refresh?: boolean } = {},
+): Promise<void> {
   const snapshot = readSnapshot();
   const config = loadMigrationConfig();
   const sources = collectSources(snapshot, config, loadAccountsConfig());
@@ -74,7 +77,7 @@ export async function writeReviewFiles(llm: Llm | undefined): Promise<void> {
   );
 
   await writePayeeReview(sources, llm);
-  await writeCategoryReviewFile(sources, config, reviewRows, llm);
+  await writeCategoryReviewFile(sources, config, reviewRows, llm, refresh);
   printSourceReport(sources);
 }
 
@@ -151,8 +154,17 @@ async function writeCategoryReviewFile(
   config: MigrationConfig,
   reviewRows: readonly SourceRow[],
   llm: Llm | undefined,
+  refresh: boolean,
 ): Promise<void> {
   const previous = new Map(readCategoryReview().map((row) => [row.id, row]));
+  if (refresh) {
+    // Forget suggestions the reviewer hasn't overridden, so they're asked again.
+    for (const [id, row] of previous) {
+      if (row.decision === row.suggestion) {
+        previous.set(id, { ...row, suggestion: '', decision: '' });
+      }
+    }
+  }
   const rows: CategoryReviewRow[] = reviewRows.map((row) => ({
     id: row.id,
     date: row.date,
@@ -245,10 +257,10 @@ function categoryPrompt(
     'Budget. Firefly could not budget money coming back, so the user filed reimbursements,',
     'refunds, purchases made for someone who paid them back, and moves to untracked accounts',
     'under "Transfers", and some large one-off purchases under "Income", to keep them out of',
-    'their budgets. In Actual, a reimbursement or refund gets the same expense category as the',
-    "purchase it pays back (it then reduces that category's spending); a purchase made for",
-    'someone else gets the category of what was bought; money moving to or from an investment',
-    'or savings account is a transfer.',
+    'their budgets. In Actual, a refund, or a payback for a shared purchase, gets the same',
+    "expense category as the purchase (it then reduces that category's spending), unless the",
+    'user hints below say otherwise; money moving to or from an investment or savings account',
+    'is a transfer.',
     '',
     'For each transaction choose exactly one of:',
     ...categories.map((c) => `- ${c}`),

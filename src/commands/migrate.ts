@@ -13,11 +13,16 @@ import { printSourceReport, writeReviewFiles } from '../migration/suggest.ts';
 import { verifyBudget } from '../migration/verify.ts';
 import { payeeMap } from '../payees.ts';
 
-export async function migrateSuggest(options: { model: string; llm: boolean }): Promise<void> {
+export async function migrateSuggest(options: {
+  model: string;
+  llm: boolean;
+  refresh?: boolean;
+}): Promise<void> {
+  const refresh = Boolean(options.refresh);
   if (options.llm) {
-    await withLlm(options.model, (llm) => writeReviewFiles(llm));
+    await withLlm(options.model, (llm) => writeReviewFiles(llm, { refresh }));
   } else {
-    await writeReviewFiles(undefined);
+    await writeReviewFiles(undefined, { refresh });
   }
 }
 

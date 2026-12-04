@@ -31,6 +31,7 @@ migrate
   .description('write the review files (payees, transfer pairs, categories), with LLM suggestions')
   .option('--model <id>', 'Copilot model for the suggestions', DEFAULT_MODEL)
   .option('--no-llm', 'write the review files without suggestions')
+  .option('--refresh', "re-suggest categories whose decision you haven't changed")
   .action(migrateSuggest);
 migrate
   .command('build')

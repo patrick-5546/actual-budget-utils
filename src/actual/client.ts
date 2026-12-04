@@ -39,6 +39,11 @@ function privateDir(path: string): string {
   return path;
 }
 
+/** Start the API for local-only rehearsal budgets (nothing reaches the server). */
+export async function initLocal(): Promise<void> {
+  await api.init({ dataDir: privateDir(LOCAL_CACHE_DIR), verbose: false });
+}
+
 /**
  * Open the budget, run `fn`, then sync (server) and always shut down.
  * The server budget is the one in `ACTUAL_SYNC_ID`, logged in with the
@@ -55,7 +60,7 @@ export async function withBudget<T>(target: Target, fn: () => Promise<T>): Promi
       verbose: false,
     });
   } else {
-    await api.init({ dataDir: privateDir(LOCAL_CACHE_DIR), verbose: false });
+    await initLocal();
   }
   try {
     if (target.kind === 'server') {

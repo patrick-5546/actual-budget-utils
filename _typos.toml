@@ -1,3 +1,7 @@
 [files]
 # Lockfiles hold hashes and package names, not prose.
 extend-exclude = ["mise.lock", "package-lock.json"]
+
+[default.extend-words]
+# The Bilt credit card.
+bilt = "bilt"

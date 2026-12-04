@@ -1,0 +1,270 @@
+import { loadAccountsConfig, loadCategoryHints } from '../config.ts';
+import { readSnapshot } from '../firefly/snapshot.ts';
+import type { Llm } from '../llm/copilot.ts';
+import { formatCents } from '../util/money.ts';
+import { loadMigrationConfig, type MigrationConfig } from './config.ts';
+import { reviewScope, TRANSFER_DECISION, UNCATEGORIZED_DECISION } from './dataset.ts';
+import { daysBetween, type SourceRow } from './pairing.ts';
+import { payeeKey, titleCase } from './payees.ts';
+import {
+  CATEGORIES_REVIEW_PATH,
+  type CategoryReviewRow,
+  PAYEES_PATH,
+  type PayeeRow,
+  readCategoryReview,
+  readPayees,
+  readTransferReview,
+  TRANSFERS_REVIEW_PATH,
+  type TransferReviewRow,
+  unlinkedPairs,
+  writeCategoryReview,
+  writePayees,
+  writeTransferReview,
+} from './review.ts';
+import { collectSources, type Sources } from './sources.ts';
+
+const PAYEE_BATCH = 120;
+const CATEGORY_BATCH = 40;
+const RELATED_DAYS = 14;
+
+const money = (cents: number): string => `${cents > 0 ? '+' : ''}${formatCents(cents)}`;
+
+/**
+ * Write the three review files, keeping every edit already in them:
+ * config/payees.csv (payee names), migration/review/transfers.csv (the
+ * transfer pairs) and migration/review/categories.csv (real categories for
+ * Firefly's workarounds). With an Llm, new entries get suggestions.
+ */
+export async function writeReviewFiles(llm: Llm | undefined): Promise<void> {
+  const snapshot = readSnapshot();
+  const config = loadMigrationConfig();
+  const sources = collectSources(snapshot, config, loadAccountsConfig());
+  const { pairs, reviewRows } = reviewScope(sources, config, unlinkedPairs());
+
+  // Transfers: keep the reviewer's link column, add new pairs as linked.
+  const previousLinks = new Map(
+    readTransferReview().map((row) => [`${row.out_id}|${row.in_id}`, row.link]),
+  );
+  const unlinked = [...unlinkedPairs()];
+  const transferRows: TransferReviewRow[] = pairs.map((p) => ({
+    link: previousLinks.get(`${p.out.id}|${p.in.id}`) ?? 'yes',
+    out_id: p.out.id,
+    in_id: p.in.id,
+    amount: formatCents(p.in.amount),
+    out_date: p.out.date,
+    out_account: p.out.account,
+    out_description: p.out.description,
+    in_date: p.in.date,
+    in_account: p.in.account,
+    in_description: p.in.description,
+  }));
+  for (const key of unlinked) {
+    const previous = readTransferReview().find((r) => `${r.out_id}|${r.in_id}` === key);
+    if (previous) {
+      transferRows.push(previous);
+    }
+  }
+  writeTransferReview(transferRows);
+  console.log(`${TRANSFERS_REVIEW_PATH}: ${pairs.length} linked pairs, ${unlinked.length} unlinked`);
+
+  await writePayeeReview(sources, llm);
+  await writeCategoryReviewFile(sources, config, reviewRows, llm);
+  printSourceReport(sources);
+}
+
+async function writePayeeReview(sources: Sources, llm: Llm | undefined): Promise<void> {
+  const counts = new Map<string, { count: number; example: string }>();
+  for (const row of [...sources.firefly, ...sources.raw]) {
+    if (row.openingBalance || row.transferTo) {
+      continue;
+    }
+    const key = payeeKey(row.description);
+    const entry = counts.get(key) ?? { count: 0, example: row.description };
+    entry.count += 1;
+    counts.set(key, entry);
+  }
+  const previous = new Map(readPayees().map((row) => [row.key, row]));
+  const rows: PayeeRow[] = [...counts]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, { count, example }]) => ({
+      key,
+      payee: previous.get(key)?.payee ?? '',
+      count: String(count),
+      example,
+    }));
+  // Keep keys the reviewer added that the history doesn't have (e.g. for the importer).
+  for (const [key, row] of previous) {
+    if (!counts.has(key)) {
+      rows.push(row);
+    }
+  }
+  const missing = rows.filter((row) => !row.payee.trim());
+  if (llm && missing.length > 0) {
+    for (let i = 0; i < missing.length; i += PAYEE_BATCH) {
+      const batch = missing.slice(i, i + PAYEE_BATCH);
+      console.error(`Naming payees ${i + 1}-${i + batch.length} of ${missing.length}…`);
+      const answer = await llm.askJson(payeePrompt(batch));
+      for (const row of batch) {
+        row.payee = answer[row.key]?.trim() || titleCase(row.key);
+      }
+    }
+  }
+  writePayees(rows);
+  console.log(
+    `${PAYEES_PATH}: ${rows.length} payee keys, ${rows.filter((r) => !r.payee.trim()).length} unnamed`,
+  );
+}
+
+function payeePrompt(rows: readonly PayeeRow[]): string {
+  const lines = rows.map(
+    (row) => `- ${JSON.stringify(row.key)} (e.g. ${JSON.stringify(row.example)}, ${row.count}×)`,
+  );
+  return [
+    'You are cleaning up payee names for a personal budgeting app. Each line is a normalized',
+    "bank transaction description (the KEY), an example of the bank's raw text, and how many",
+    'transactions use it. Give each KEY the short, clean name a person would want to see as the',
+    'payee: the merchant, company or person (e.g. "AMAZON MKTPL" → "Amazon", "STARBUCKS" →',
+    '"Starbucks", "CHASE CREDIT CRD-AUTOPAY" → "Chase Credit Card", "VENMO-CASHOUT" →',
+    '"Venmo"). Give keys for the same merchant the same name. Keep people\'s names, in title',
+    'case. Never invent details that the text does not contain.',
+    '',
+    'Respond with ONLY a JSON object mapping each KEY, exactly as given, to its name.',
+    '',
+    'Keys:',
+    ...lines,
+  ].join('\n');
+}
+
+async function writeCategoryReviewFile(
+  sources: Sources,
+  config: MigrationConfig,
+  reviewRows: readonly SourceRow[],
+  llm: Llm | undefined,
+): Promise<void> {
+  const previous = new Map(readCategoryReview().map((row) => [row.id, row]));
+  const rows: CategoryReviewRow[] = reviewRows.map((row) => ({
+    id: row.id,
+    date: row.date,
+    account: row.account,
+    amount: formatCents(row.amount),
+    description: row.description,
+    notes: row.notes ?? '',
+    firefly_category: row.fireflyCategory ?? '',
+    suggestion: previous.get(row.id)?.suggestion ?? '',
+    decision: previous.get(row.id)?.decision ?? '',
+  }));
+  const categories = [
+    ...config.categoryGroups.flatMap((g) => g.categories),
+    ...config.incomeCategories,
+  ];
+  const targets = config.accounts.filter((a) => !a.firefly).map((a) => a.name);
+  const allowed = new Set([
+    ...categories,
+    ...targets.map((t) => `${TRANSFER_DECISION}${t}`),
+    UNCATEGORIZED_DECISION,
+  ]);
+  const pending = rows.filter((row) => !row.suggestion && !row.decision);
+  if (llm && pending.length > 0) {
+    const byId = new Map(reviewRows.map((row) => [row.id, row]));
+    for (let i = 0; i < pending.length; i += CATEGORY_BATCH) {
+      const batch = pending.slice(i, i + CATEGORY_BATCH);
+      console.error(`Suggesting categories ${i + 1}-${i + batch.length} of ${pending.length}…`);
+      const prompt = categoryPrompt(
+        batch.map((row) => byId.get(row.id) as SourceRow),
+        sources,
+        categories,
+        targets,
+      );
+      const answer = await llm.askJson(prompt);
+      for (const row of batch) {
+        const choice = answer[row.id]?.trim() ?? '';
+        if (allowed.has(choice)) {
+          row.suggestion = choice;
+          row.decision = choice;
+        } else if (choice) {
+          console.error(`  ignoring suggestion ${JSON.stringify(choice)} for ${row.id}`);
+        }
+      }
+    }
+  }
+  writeCategoryReview(rows);
+  const undecided = rows.filter((row) => !row.decision.trim()).length;
+  console.log(`${CATEGORIES_REVIEW_PATH}: ${rows.length} rows to review, ${undecided} undecided`);
+}
+
+function categoryPrompt(
+  rows: readonly SourceRow[],
+  sources: Sources,
+  categories: readonly string[],
+  targets: readonly string[],
+): string {
+  const everything = [...sources.firefly, ...sources.raw];
+  const line = (row: SourceRow): string => {
+    const related = everything
+      .filter(
+        (other) =>
+          other.id !== row.id &&
+          Math.abs(other.amount) === Math.abs(row.amount) &&
+          daysBetween(other.date, row.date) <= RELATED_DAYS,
+      )
+      .slice(0, 4)
+      .map(
+        (other) =>
+          `${other.date} ${other.account} ${money(other.amount)} ${JSON.stringify(other.description)}` +
+          ` (${other.fireflyCategory ?? 'uncategorized'})`,
+      );
+    return (
+      `- id=${row.id} | date=${row.date} | account=${row.account} | amount=${money(row.amount)} | ` +
+      `description=${JSON.stringify(row.description)} | notes=${JSON.stringify(row.notes ?? '')} | ` +
+      `firefly_category=${row.fireflyCategory ?? 'none'}` +
+      (related.length > 0 ? ` | same amount nearby: ${related.join('; ')}` : '')
+    );
+  };
+  const hints = loadCategoryHints();
+  return [
+    'You are fixing categories in a personal budget that is moving from Firefly III to Actual',
+    'Budget. Firefly could not budget money coming back, so the user filed reimbursements,',
+    'refunds, purchases made for someone who paid them back, and moves to untracked accounts',
+    'under "Transfers", and some large one-off purchases under "Income", to keep them out of',
+    'their budgets. In Actual, a reimbursement or refund gets the same expense category as the',
+    'purchase it pays back (it then reduces that category\'s spending); a purchase made for',
+    'someone else gets the category of what was bought; money moving to or from an investment',
+    'or savings account is a transfer.',
+    '',
+    'For each transaction choose exactly one of:',
+    ...categories.map((c) => `- ${c}`),
+    ...targets.map((t) => `- ${TRANSFER_DECISION}${t}`),
+    `- ${UNCATEGORIZED_DECISION} (only when nothing fits)`,
+    '',
+    "Use the notes (the user's own words) and transactions of the same amount nearby as",
+    'evidence. Positive amounts are money coming in.',
+    ...(hints ? ['', 'User hints:', hints] : []),
+    '',
+    'Respond with ONLY a JSON object mapping each id to its choice, spelled exactly as listed.',
+    '',
+    'Transactions:',
+    ...rows.map(line),
+  ].join('\n');
+}
+
+export function printSourceReport(sources: Sources): void {
+  console.log(
+    `Sources: ${sources.firefly.length} Firefly rows, ${sources.raw.length} rows from raw files, ` +
+      `${sources.superseded.length} Firefly rows replaced by raw rows`,
+  );
+  for (const [reason, count] of sources.skipped) {
+    console.log(`  skipped ${count}: ${reason}`);
+  }
+  for (const check of sources.rawChecks) {
+    console.log(
+      `Raw file ${check.file} vs Firefly ${check.account}: ${check.compared} rows compared, ` +
+        `${check.onlyInFile.length} only in the file, ${check.onlyInFirefly.length} only in Firefly`,
+    );
+    for (const row of check.onlyInFile) {
+      console.log(`  only in file:    ${row.date} ${money(row.amount).padStart(10)} ${row.description}`);
+    }
+    for (const row of check.onlyInFirefly) {
+      console.log(`  only in Firefly: ${row.date} ${money(row.amount).padStart(10)} ${row.description}`);
+    }
+  }
+}

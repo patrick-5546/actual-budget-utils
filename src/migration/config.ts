@@ -1,0 +1,59 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import { z } from 'zod';
+import { CONFIG_DIR, REPO_ROOT } from '../config.ts';
+
+export const MIGRATION_CONFIG_PATH = join(CONFIG_DIR, 'migration.json');
+
+const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const MigrationAccount = z.object({
+  /** The Actual account name. */
+  name: z.string().min(1),
+  /** The Firefly III asset account it replaces; omit for an account new in Actual. */
+  firefly: z.string().optional(),
+  /** Actual account group (shown in the sidebar). */
+  group: z.string().min(1),
+  /** Only money leaving a cash account can be half of a transfer pair. */
+  kind: z.enum(['cash', 'card', 'investment']),
+  offBudget: z.boolean().default(false),
+  closed: z.boolean().default(false),
+});
+export type MigrationAccount = z.infer<typeof MigrationAccount>;
+
+const MigrationConfig = z.object({
+  /** The last day of Firefly data that the migration copies. */
+  cutoff: IsoDate,
+  /** Most days between the two halves of a transfer pair. */
+  transferWindowDays: z.number().int().positive().default(7),
+  /** Firefly asset accounts that aren't listed (e.g. foreign-currency ones) are skipped. */
+  accounts: z.array(MigrationAccount).min(1),
+  /** Expense category groups, in order. Firefly categories must appear here or in incomeCategories. */
+  categoryGroups: z.array(z.object({ name: z.string(), categories: z.array(z.string()) })),
+  /** Categories in Actual's income group. */
+  incomeCategories: z.array(z.string()),
+  /** Group for categories that only appear in the review CSV's decisions. */
+  newCategoryGroup: z.string().default('One-off'),
+  /** The Firefly category used for transfers and pass-through workarounds. */
+  transfersCategory: z.string().default('Transfers'),
+  /** Firefly categories whose withdrawals were workarounds that need a real category. */
+  reviewWithdrawalCategories: z.array(z.string()).default(['Income']),
+  /** Category for money moving from the budget to an off-budget account (investing). */
+  offBudgetOutflowCategory: z.string().default('Investing'),
+  /** Category for money arriving from an off-budget account. */
+  offBudgetInflowCategory: z.string().default('Income'),
+  /** Bank CSVs (relative to the repo) that backfill moves Firefly never had. */
+  rawFiles: z.array(z.string()).default([]),
+});
+export type MigrationConfig = z.infer<typeof MigrationConfig>;
+
+export function loadMigrationConfig(): MigrationConfig {
+  if (!existsSync(MIGRATION_CONFIG_PATH)) {
+    throw new Error(
+      `${MIGRATION_CONFIG_PATH} not found; copy config/migration.example.json and fill it in`,
+    );
+  }
+  const config = MigrationConfig.parse(JSON.parse(readFileSync(MIGRATION_CONFIG_PATH, 'utf8')));
+  config.rawFiles = config.rawFiles.map((file) => (isAbsolute(file) ? file : join(REPO_ROOT, file)));
+  return config;
+}

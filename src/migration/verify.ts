@@ -1,0 +1,167 @@
+import * as api from '@actual-app/api';
+import { formatCents } from '../util/money.ts';
+import type { MigrationConfig } from './config.ts';
+import type { Dataset } from './dataset.ts';
+import type { Sources } from './sources.ts';
+
+interface Row {
+  id: string;
+  account: string;
+  date: string;
+  amount: number;
+  category: string | null;
+  transferId: string | null;
+}
+
+const add = (map: Map<string, number>, key: string, amount: number) =>
+  map.set(key, (map.get(key) ?? 0) + amount);
+
+function compareTotals(
+  label: string,
+  expected: Map<string, number>,
+  actual: Map<string, number>,
+  fail: (message: string) => void,
+): void {
+  for (const key of new Set([...expected.keys(), ...actual.keys()])) {
+    const want = expected.get(key) ?? 0;
+    const got = actual.get(key) ?? 0;
+    if (want !== got) {
+      fail(`${label} ${key}: expected ${formatCents(want)}, budget has ${formatCents(got)}`);
+    }
+  }
+}
+
+/**
+ * Check the open budget against the dataset it was built from (every account,
+ * month, category, transfer and budget amount) and against Firefly, then print
+ * each account's balance on the cutoff. Returns whether every check passed.
+ */
+export async function verifyBudget(
+  dataset: Dataset,
+  sources: Sources,
+  config: MigrationConfig,
+): Promise<boolean> {
+  let problems = 0;
+  const fail = (message: string) => {
+    problems += 1;
+    if (problems <= 50) {
+      console.log(`  ✗ ${message}`);
+    }
+  };
+
+  const accounts = await api.getAccounts();
+  const accountName = new Map(accounts.map((a) => [a.id, a.name]));
+  const categoryName = new Map((await api.getCategories()).map((c) => [c.id, c.name]));
+  const rows: Row[] = [];
+  for (const account of accounts) {
+    for (const t of await api.getTransactions(account.id, '1900-01-01', '2100-12-31')) {
+      if (t.is_parent) {
+        continue;
+      }
+      rows.push({
+        id: t.id,
+        account: account.name,
+        date: t.date,
+        amount: t.amount,
+        category: t.category ? (categoryName.get(t.category) ?? t.category) : null,
+        transferId: t.transfer_id ?? null,
+      });
+    }
+  }
+
+  console.log('Checking the budget against the migration dataset…');
+  if (rows.length !== dataset.transactions.length) {
+    fail(`${dataset.transactions.length} transactions expected, the budget has ${rows.length}`);
+  }
+  const want = { months: new Map<string, number>(), categories: new Map<string, number>() };
+  const got = { months: new Map<string, number>(), categories: new Map<string, number>() };
+  for (const t of dataset.transactions) {
+    add(want.months, `${t.account} ${t.date.slice(0, 7)}`, t.amount);
+    add(want.categories, `${t.category ?? '(none)'} ${t.date.slice(0, 7)}`, t.amount);
+  }
+  for (const t of rows) {
+    add(got.months, `${t.account} ${t.date.slice(0, 7)}`, t.amount);
+    add(got.categories, `${t.category ?? '(none)'} ${t.date.slice(0, 7)}`, t.amount);
+  }
+  compareTotals('account month', want.months, got.months, fail);
+  compareTotals('category month', want.categories, got.categories, fail);
+
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  let transfers = 0;
+  for (const t of rows.filter((r) => r.transferId)) {
+    const other = byId.get(t.transferId as string);
+    transfers += 1;
+    if (!other || other.transferId !== t.id || other.amount !== -t.amount) {
+      fail(`transfer ${t.date} ${t.account} ${formatCents(t.amount)} has no matching other side`);
+    }
+  }
+
+  const budgetWant = new Map(dataset.budgets.map((b) => [`${b.category} ${b.month}`, b.amount]));
+  const budgetGot = new Map<string, number>();
+  for (const month of new Set(dataset.budgets.map((b) => b.month))) {
+    const budgetMonth = await api.getBudgetMonth(month);
+    for (const group of budgetMonth.categoryGroups) {
+      for (const category of group.categories ?? []) {
+        const budgeted = Number(category.budgeted ?? 0);
+        if (budgeted) {
+          budgetGot.set(`${String(category.name)} ${month}`, budgeted);
+        }
+      }
+    }
+  }
+  compareTotals('budget', budgetWant, budgetGot, fail);
+
+  console.log('Checking the budget against Firefly…');
+  const fireflyTotal = new Map<string, number>();
+  for (const r of [...sources.firefly, ...sources.superseded]) {
+    add(fireflyTotal, r.account, r.amount);
+  }
+  const explained = new Map<string, number>();
+  for (const r of sources.raw) {
+    add(explained, r.account, r.amount);
+  }
+  for (const r of sources.superseded) {
+    add(explained, r.account, -r.amount);
+  }
+  const balance = new Map<string, number>();
+  for (const t of rows.filter((r) => r.date <= config.cutoff)) {
+    add(balance, t.account, t.amount);
+  }
+  for (const [account, firefly] of fireflyTotal) {
+    const difference = (balance.get(account) ?? 0) - firefly;
+    if (difference !== (explained.get(account) ?? 0)) {
+      fail(
+        `${account}: differs from Firefly by ${formatCents(difference)}, but the raw files ` +
+          `only explain ${formatCents(explained.get(account) ?? 0)}`,
+      );
+    }
+  }
+
+  const fileBalances = new Map(sources.rawChecks.map((c) => [c.account, c.fileBalance]));
+  console.log(`\nBalances on ${config.cutoff} (compare with your statements):`);
+  console.log(`  ${'account'.padEnd(42)} ${'Actual'.padStart(12)} ${'Firefly'.padStart(12)} ${'bank file'.padStart(12)}`);
+  for (const account of config.accounts) {
+    const firefly = fireflyTotal.get(account.name);
+    const file = fileBalances.get(account.name);
+    console.log(
+      `  ${account.name.padEnd(42)} ${formatCents(balance.get(account.name) ?? 0).padStart(12)} ` +
+        `${(firefly === undefined ? '' : formatCents(firefly)).padStart(12)} ` +
+        `${(file === undefined ? '' : formatCents(file)).padStart(12)}` +
+        (accountName.size > 0 && account.closed ? '  (closed)' : ''),
+    );
+  }
+
+  console.log(
+    `\n${rows.length} transactions (${transfers / 2} transfers), ${dataset.budgets.length} budget ` +
+      `amounts, ${dataset.undecided.length} rows left uncategorized for review` +
+      (dataset.addedCategories.length > 0
+        ? `, categories added from the review: ${dataset.addedCategories.join(', ')}`
+        : ''),
+  );
+  if (problems === 0) {
+    console.log('✓ Every check passed');
+  } else {
+    console.log(`✗ ${problems} problem(s)`);
+  }
+  return problems === 0;
+}

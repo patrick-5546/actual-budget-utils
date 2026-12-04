@@ -44,6 +44,12 @@ const MigrationConfig = z.object({
   offBudgetOutflowCategory: z.string().default('Investing'),
   /** Category for money arriving from an off-budget account. */
   offBudgetInflowCategory: z.string().default('Income'),
+  /**
+   * Categories whose overspending carries over month to month instead of
+   * coming out of To Budget, e.g. Reimbursable: costs you front for someone
+   * who pays you back show as a negative balance until the money arrives.
+   */
+  rolloverCategories: z.array(z.string()).default([]),
   /** Bank CSVs (relative to the repo) that backfill moves Firefly never had. */
   rawFiles: z.array(z.string()).default([]),
 });

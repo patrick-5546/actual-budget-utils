@@ -82,6 +82,16 @@ is `migration/`; none of it may be committed.
 4. In Actual, **Reconcile** each account against its statement balance, then
    budget the month.
 
+### Money you get back
+
+Put costs you front for someone else, such as a work trip the company
+reimburses, and the reimbursement itself in the **Reimbursable** category
+(group **Pass-through**). The trip then nets to zero instead of showing up as
+spending and income. That category rolls overspending over, so a
+reimbursement you're still waiting for stays visible as a negative balance
+from month to month without coming out of To Budget. Exclude the
+Pass-through group in reports to see only your usual income and expenses.
+
 Once a year, `node src/cli.ts budget year-summary 2027` prints each
 category's budgeted, spent and +/- for the year.
 

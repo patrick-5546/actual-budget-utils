@@ -120,6 +120,13 @@ export async function loadDataset(
   });
   log(`set ${dataset.budgets.length} monthly budget amounts`);
 
+  const [firstMonth] = await api.getBudgetMonths();
+  if (firstMonth) {
+    for (const name of dataset.rolloverCategories) {
+      await api.setBudgetCarryover(firstMonth, categoryId(name), true);
+    }
+  }
+
   const payeeIds = new Map((await api.getPayees()).map((p) => [p.name.toLowerCase(), p.id]));
   const payeeId = (value: string): string => {
     if (value.startsWith('transfer:')) {

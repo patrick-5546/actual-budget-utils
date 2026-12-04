@@ -50,8 +50,13 @@
     {
       "name": "One-off",
       "categories": ["Taxes"]
+    },
+    {
+      "name": "Pass-through",
+      "categories": ["Reimbursable"]
     }
   ],
   "incomeCategories": ["Income"],
-  "rawFiles": ["migration/raw/Checking - All-time.csv"]
+  "rawFiles": ["migration/raw/Checking - All-time.csv"],
+  "rolloverCategories": ["Reimbursable"]
 }

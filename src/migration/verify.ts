@@ -111,6 +111,18 @@ export async function verifyBudget(
   }
   compareTotals('budget', budgetWant, budgetGot, fail);
 
+  const lastMonth = (await api.getBudgetMonths()).at(-1);
+  if (lastMonth && dataset.rolloverCategories.length > 0) {
+    const rollover = new Set(dataset.rolloverCategories);
+    for (const group of (await api.getBudgetMonth(lastMonth)).categoryGroups) {
+      for (const category of group.categories ?? []) {
+        if (rollover.has(String(category.name)) && category.carryover !== true) {
+          fail(`${String(category.name)} doesn't roll overspending over in ${lastMonth}`);
+        }
+      }
+    }
+  }
+
   console.log('Checking the budget against Firefly…');
   const fireflyTotal = new Map<string, number>();
   for (const r of [...sources.firefly, ...sources.superseded]) {

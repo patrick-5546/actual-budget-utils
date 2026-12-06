@@ -41,7 +41,10 @@ is `migration/`; none of it may be committed.
   skipped. PayPal's moves to PayPal Savings use `paypal:savings`.
 - `config/payees.csv` names payees: each row maps a payee key (the bank
   description without store numbers and codes) to the payee name. Edit the
-  `payee` column freely; the importer uses it.
+  `payee` column freely; the importer uses it. The migration creates a rule
+  for each payee whose history is mostly one category, so a distinct payee
+  name (e.g. "PayPal Rewards" for PayPal's cash-back deposits) also
+  categorizes that payee's new transactions.
 - `config/category_hints.md` is free-form guidance for the LLM commands.
 - `config/migration.json` drives the migration (accounts, category groups,
   the cutoff date, raw files).

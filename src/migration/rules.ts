@@ -1,6 +1,6 @@
 import type { FireflySnapshot } from '../firefly/snapshot.ts';
 import type { MigrationConfig } from './config.ts';
-import { type Dataset, STARTING_BALANCE_PAYEE } from './dataset.ts';
+import { type Dataset, type DatasetTransaction, STARTING_BALANCE_PAYEE } from './dataset.ts';
 
 type ConditionField = 'imported_payee' | 'account' | 'payee';
 
@@ -18,6 +18,50 @@ export interface RuleSpec {
 /** Payees need at least this many transactions, mostly in one category, to get a rule. */
 const PAYEE_RULE_MIN_COUNT = 2;
 const PAYEE_RULE_MIN_SHARE = 0.8;
+
+/** The category most of some history has, when it's consistent enough to be a rule. */
+export interface Dominant {
+  category: string;
+  count: number;
+  total: number;
+}
+
+export function dominantCategory(byCategory: ReadonlyMap<string, number>): Dominant | undefined {
+  const total = [...byCategory.values()].reduce((a, b) => a + b, 0);
+  const [category, count] = [...byCategory].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
+  return total >= PAYEE_RULE_MIN_COUNT && count / total >= PAYEE_RULE_MIN_SHARE
+    ? { category, count, total }
+    : undefined;
+}
+
+/** The transactions payee rules learn from: categorized, on budget, with a real payee. */
+export function ruleHistory(
+  transactions: readonly DatasetTransaction[],
+  onBudget: ReadonlySet<string>,
+): DatasetTransaction[] {
+  return transactions.filter(
+    (t) => t.payee && t.category && t.payee !== STARTING_BALANCE_PAYEE && onBudget.has(t.account),
+  );
+}
+
+/** Payee name → the category its rule sets: what Actual itself learns as you categorize. */
+export function payeeRules(
+  transactions: readonly DatasetTransaction[],
+  onBudget: ReadonlySet<string>,
+): Map<string, Dominant> {
+  const counts = new Map<string, Map<string, number>>();
+  for (const t of ruleHistory(transactions, onBudget)) {
+    const byCategory = counts.get(t.payee as string) ?? new Map<string, number>();
+    byCategory.set(t.category as string, (byCategory.get(t.category as string) ?? 0) + 1);
+    counts.set(t.payee as string, byCategory);
+  }
+  return new Map(
+    [...counts].flatMap(([payee, byCategory]) => {
+      const rule = dominantCategory(byCategory);
+      return rule ? [[payee, rule] as const] : [];
+    }),
+  );
+}
 
 /** Escape text for an Actual `matches` condition (which lowercases the pattern). */
 export const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -153,27 +197,15 @@ export function buildRules(
 
   // Payee → category rules where the history is consistent.
   const onBudget = new Set(config.accounts.filter((a) => !a.offBudget).map((a) => a.name));
-  const counts = new Map<string, Map<string, number>>();
-  for (const t of dataset.transactions) {
-    if (!t.payee || !t.category || t.payee === STARTING_BALANCE_PAYEE || !onBudget.has(t.account)) {
-      continue;
-    }
-    const byCategory = counts.get(t.payee) ?? new Map<string, number>();
-    byCategory.set(t.category, (byCategory.get(t.category) ?? 0) + 1);
-    counts.set(t.payee, byCategory);
-  }
-  for (const [payee, byCategory] of [...counts].sort(([a], [b]) => a.localeCompare(b))) {
-    const total = [...byCategory.values()].reduce((a, b) => a + b, 0);
-    const [top, topCount] = [...byCategory].sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
-    if (total >= PAYEE_RULE_MIN_COUNT && topCount / total >= PAYEE_RULE_MIN_SHARE) {
-      rules.push({
-        origin: `history: ${topCount} of ${total} ${payee} transactions are ${top}`,
-        stage: 'default',
-        conditionsOp: 'and',
-        conditions: [{ field: 'payee', op: 'is', value: payee }],
-        actions: [{ field: 'category', value: top }],
-      });
-    }
+  const byPayee = payeeRules(dataset.transactions, onBudget);
+  for (const [payee, rule] of [...byPayee].sort(([a], [b]) => a.localeCompare(b))) {
+    rules.push({
+      origin: `history: ${rule.count} of ${rule.total} ${payee} transactions are ${rule.category}`,
+      stage: 'default',
+      conditionsOp: 'and',
+      conditions: [{ field: 'payee', op: 'is', value: payee }],
+      actions: [{ field: 'category', value: rule.category }],
+    });
   }
   return { rules, notes };
 }

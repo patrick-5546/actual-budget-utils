@@ -114,18 +114,27 @@ node src/cli.ts migrate build --local     # rehearsal budget, verified
 node src/cli.ts migrate build --server --yes
 ```
 
-`migrate suggest` keeps your edits when re-run and only fills in new rows:
+`migrate suggest` keeps your edits when re-run and only fills in new rows.
+It also rewrites each file's first column, which says why a row needs you,
+and sorts those rows to the top:
 
 - `migration/review/transfers.csv`: Firefly's two-sided transfers paired
   into linked Actual transfers (money leaving a cash account that arrives in
   another account with the same amount within `transferWindowDays`). Set
   `link` to `no` to unpair a row, or add a row with `link` = `yes` to pair
-  two transactions by hand.
+  two transactions by hand. `check` names an unpaired same-amount move in
+  another account that could be the pair's real other half.
 - `migration/review/categories.csv`: Firefly's workarounds (the unpaired
   `Transfers` rows, withdrawals filed under `Income`, uncategorized rows).
   Set `decision` to a category, `transfer:<account>` for an account Firefly
-  didn't have, or `uncategorized`.
-- `config/payees.csv`: payee names.
+  didn't have, or `uncategorized`. `review` is `decide` for rows without a
+  category and `check` for the LLM's suggestions, biggest amounts first; it's
+  blank once you've changed the decision.
+- `config/payees.csv`: payee names. `rule` is the category that the
+  migration's rule for the name sets, and `count` is how many transactions
+  show the name; keys only seen on transfers sit at the bottom. `check` flags
+  a key whose name keeps it from getting the right rule: rename the key to
+  give it its own rule, but only if that rule should apply going forward.
 
 Venmo statements in the folders listed under `venmoStatements` in
 `config/migration.json` add their notes to the bank's Venmo rows. When a

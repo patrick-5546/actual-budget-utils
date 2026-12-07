@@ -30,13 +30,14 @@ const CATEGORY_COLUMNS = [
   'decision',
 ] as const;
 
-export type TransferReviewRow = CsvRecord<typeof TRANSFER_COLUMNS>;
-export type CategoryReviewRow = CsvRecord<typeof CATEGORY_COLUMNS>;
+/** `check` (transfers) and `review` (categories) are regenerated on every write. */
+export type TransferReviewRow = CsvRecord<typeof TRANSFER_COLUMNS> & { check?: string };
+export type CategoryReviewRow = CsvRecord<typeof CATEGORY_COLUMNS> & { review?: string };
 
 export const readTransferReview = (): TransferReviewRow[] =>
   read(TRANSFERS_REVIEW_PATH, TRANSFER_COLUMNS);
 export const writeTransferReview = (rows: readonly TransferReviewRow[]) =>
-  write(TRANSFERS_REVIEW_PATH, rows, TRANSFER_COLUMNS);
+  write(TRANSFERS_REVIEW_PATH, rows, ['check', ...TRANSFER_COLUMNS]);
 
 export interface TransferOverrides {
   /** `out_id|in_id` of pairs the reviewer unlinked (`link` set to `no`). */
@@ -57,4 +58,4 @@ export function transferOverrides(): TransferOverrides {
 export const readCategoryReview = (): CategoryReviewRow[] =>
   read(CATEGORIES_REVIEW_PATH, CATEGORY_COLUMNS);
 export const writeCategoryReview = (rows: readonly CategoryReviewRow[]) =>
-  write(CATEGORIES_REVIEW_PATH, rows, CATEGORY_COLUMNS);
+  write(CATEGORIES_REVIEW_PATH, rows, ['review', ...CATEGORY_COLUMNS]);

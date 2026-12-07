@@ -10,16 +10,24 @@ import {
   writePayees,
 } from '../payees.ts';
 import { daysBetween } from '../util/dates.ts';
-import { formatCents } from '../util/money.ts';
+import { formatCents, parseCents } from '../util/money.ts';
+import { payeeReview, transferCheck } from './checks.ts';
 import { loadMigrationConfig, type MigrationAccount, type MigrationConfig } from './config.ts';
-import { reviewScope, TRANSFER_DECISION, UNCATEGORIZED_DECISION } from './dataset.ts';
-import type { SourceRow } from './pairing.ts';
+import {
+  buildDataset,
+  type Dataset,
+  reviewScope,
+  TRANSFER_DECISION,
+  UNCATEGORIZED_DECISION,
+} from './dataset.ts';
+import type { SourceRow, TransferPair } from './pairing.ts';
 import {
   CATEGORIES_REVIEW_PATH,
   type CategoryReviewRow,
   readCategoryReview,
   readTransferReview,
   TRANSFERS_REVIEW_PATH,
+  type TransferOverrides,
   type TransferReviewRow,
   transferOverrides,
   writeCategoryReview,
@@ -49,12 +57,36 @@ export async function writeReviewFiles(
   const overrides = transferOverrides();
   const { pairs, reviewRows } = reviewScope(sources, config, overrides);
 
-  // Transfers: keep the reviewer's link column, add new pairs as linked.
-  const previousLinks = new Map(
-    readTransferReview().map((row) => [`${row.out_id}|${row.in_id}`, row.link]),
+  writeTransferReviewFile(sources, config, pairs, overrides);
+  const categoryRows = await writeCategoryReviewFile(sources, config, reviewRows, llm, refresh);
+  // Payees last: their checks need the categories decided above.
+  const decisions = new Map(categoryRows.map((row) => [row.id, row.decision]));
+  await writePayeeReview(sources, config, llm, (payees) =>
+    buildDataset(snapshot, config, sources, { byRow: decisions, transfers: overrides, payees }),
   );
-  const unlinked = [...overrides.unlinked];
-  const transferRows: TransferReviewRow[] = pairs.map((p) => ({
+  printSourceReport(sources);
+}
+
+/** Keep the reviewer's `link` column; new pairs start linked; pairs worth a look go first. */
+function writeTransferReviewFile(
+  sources: Sources,
+  config: MigrationConfig,
+  pairs: readonly TransferPair[],
+  overrides: TransferOverrides,
+): void {
+  const previous = readTransferReview();
+  const previousLinks = new Map(previous.map((row) => [`${row.out_id}|${row.in_id}`, row.link]));
+  const cash = new Set(config.accounts.filter((a) => a.kind === 'cash').map((a) => a.name));
+  const transfers = sources.firefly.filter((r) => r.fireflyCategory === config.transfersCategory);
+  const paired = new Set(pairs.flatMap((p) => [p.out.id, p.in.id]));
+  const rows: TransferReviewRow[] = pairs.map((p) => ({
+    check: transferCheck(
+      p,
+      transfers,
+      paired,
+      (account) => cash.has(account),
+      config.transferWindowDays,
+    ),
     link: previousLinks.get(`${p.out.id}|${p.in.id}`) ?? 'yes',
     out_id: p.out.id,
     in_id: p.in.id,
@@ -66,23 +98,23 @@ export async function writeReviewFiles(
     in_account: p.in.account,
     in_description: p.in.description,
   }));
-  for (const key of unlinked) {
-    const previous = readTransferReview().find((r) => `${r.out_id}|${r.in_id}` === key);
-    if (previous) {
-      transferRows.push(previous);
-    }
-  }
-  writeTransferReview(transferRows);
+  rows.sort((a, b) => Number(!a.check) - Number(!b.check) || a.out_date.localeCompare(b.out_date));
+  const unlinked = previous
+    .filter((row) => overrides.unlinked.has(`${row.out_id}|${row.in_id}`))
+    .map((row) => ({ ...row, check: '' }));
+  writeTransferReview([...rows, ...unlinked]);
   console.log(
-    `${TRANSFERS_REVIEW_PATH}: ${pairs.length} linked pairs, ${unlinked.length} unlinked`,
+    `${TRANSFERS_REVIEW_PATH}: ${pairs.length} linked pairs ` +
+      `(${rows.filter((r) => r.check).length} to check), ${unlinked.length} unlinked`,
   );
-
-  await writePayeeReview(sources, llm);
-  await writeCategoryReviewFile(sources, config, reviewRows, llm, refresh);
-  printSourceReport(sources);
 }
 
-async function writePayeeReview(sources: Sources, llm: Llm | undefined): Promise<void> {
+async function writePayeeReview(
+  sources: Sources,
+  config: MigrationConfig,
+  llm: Llm | undefined,
+  datasetWith: (payees: ReadonlyMap<string, string>) => Dataset,
+): Promise<void> {
   const counts = new Map<string, { count: number; examples: Set<string> }>();
   for (const row of [...sources.firefly, ...sources.raw]) {
     if (row.openingBalance || row.transferTo) {
@@ -122,10 +154,28 @@ async function writePayeeReview(sources: Sources, llm: Llm | undefined): Promise
       }
     }
   }
-  rows.sort((a, b) => Number(b.count) - Number(a.count) || a.key.localeCompare(b.key));
+  // Use and rules come from the dataset these names produce: transfers show
+  // an account instead of a payee, so keys only seen on transfers sink.
+  const names = new Map(
+    rows.flatMap((row) => (row.payee.trim() ? [[row.key, row.payee.trim()] as const] : [])),
+  );
+  const onBudget = new Set(config.accounts.filter((a) => !a.offBudget).map((a) => a.name));
+  const review = payeeReview(datasetWith(names).transactions, onBudget);
+  for (const row of rows) {
+    const entry = review.get(row.key);
+    row.count = String(entry?.count ?? 0);
+    row.rule = entry?.rule ?? '';
+    row.check =
+      entry?.check ?? (counts.has(row.key) ? 'only on transfers: the name is unused' : '');
+  }
+  const rank = (row: PayeeRow) => (row.count === '0' ? 2 : row.check ? 0 : 1);
+  rows.sort(
+    (a, b) => rank(a) - rank(b) || Number(b.count) - Number(a.count) || a.key.localeCompare(b.key),
+  );
   writePayees(rows);
   console.log(
-    `${PAYEES_PATH}: ${rows.length} payee keys, ${rows.filter((r) => !r.payee.trim()).length} unnamed`,
+    `${PAYEES_PATH}: ${rows.length} payee keys, ${rows.filter((r) => rank(r) === 0).length} to ` +
+      `check, ${rows.filter((r) => !r.payee.trim()).length} unnamed`,
   );
 }
 
@@ -156,7 +206,7 @@ async function writeCategoryReviewFile(
   reviewRows: readonly SourceRow[],
   llm: Llm | undefined,
   refresh: boolean,
-): Promise<void> {
+): Promise<CategoryReviewRow[]> {
   const previous = new Map(readCategoryReview().map((row) => [row.id, row]));
   if (refresh) {
     // Forget suggestions the reviewer hasn't overridden, so they're asked again.
@@ -219,16 +269,34 @@ async function writeCategoryReviewFile(
       }
     }
   }
-  // Rows that still need a person first, then newest first.
+  // What needs a person first: no decision yet, then unconfirmed suggestions,
+  // each biggest amount first; rows the reviewer decided go last.
+  for (const row of rows) {
+    row.review = reviewState(row);
+  }
   rows.sort(
     (a, b) =>
-      Number(b.decision === UNCATEGORIZED_DECISION || !b.decision) -
-        Number(a.decision === UNCATEGORIZED_DECISION || !a.decision) ||
+      REVIEW_ORDER.indexOf(a.review ?? '') - REVIEW_ORDER.indexOf(b.review ?? '') ||
+      Math.abs(parseCents(b.amount)) - Math.abs(parseCents(a.amount)) ||
       b.date.localeCompare(a.date),
   );
   writeCategoryReview(rows);
-  const undecided = rows.filter((row) => !row.decision.trim()).length;
-  console.log(`${CATEGORIES_REVIEW_PATH}: ${rows.length} rows to review, ${undecided} undecided`);
+  const count = (state: string) => rows.filter((row) => row.review === state).length;
+  console.log(
+    `${CATEGORIES_REVIEW_PATH}: ${rows.length} rows, ${count('decide')} to decide, ` +
+      `${count('check')} suggestions to check`,
+  );
+  return rows;
+}
+
+/** `decide`: no decision yet; `check`: an unconfirmed suggestion; blank: the reviewer decided. */
+const REVIEW_ORDER = ['decide', 'check', ''];
+
+function reviewState(row: CategoryReviewRow): string {
+  if (!row.decision.trim() || row.decision === UNCATEGORIZED_DECISION) {
+    return 'decide';
+  }
+  return row.decision === row.suggestion ? 'check' : '';
 }
 
 function categoryPrompt(

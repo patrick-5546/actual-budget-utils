@@ -4,6 +4,8 @@ import { daysBetween } from './util/dates.ts';
 const FEE_RATE = 0.03;
 /** Most days a fee posts after its purchase. */
 const FEE_DAYS = 2;
+/** Most days a refund comes after its purchase. */
+export const REFUND_DAYS = 90;
 
 export const isForeignFee = (bankText: string): boolean =>
   /foreign transaction fee/i.test(bankText);
@@ -14,6 +16,7 @@ interface Row {
   date: string;
   /** Signed cents. */
   amount: number;
+  payee: string;
   importedPayee: string;
 }
 
@@ -33,6 +36,29 @@ export function feePurchase<T extends Row>(fee: T, rows: readonly T[]): T | unde
         row.date <= fee.date &&
         daysBetween(row.date, fee.date) <= FEE_DAYS &&
         Math.abs(Math.abs(row.amount) * FEE_RATE - Math.abs(fee.amount)) <= 1,
+    )
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+}
+
+/**
+ * The purchase a refund returns, so the refund can share its category: in
+ * the same account, from the same payee, for the same amount, in the
+ * REFUND_DAYS before it. The latest such purchase wins. A payee that is
+ * really many people (e.g. Venmo) can match the wrong one, so callers have
+ * the result checked.
+ */
+export function refundPurchase<T extends Row>(refund: T, rows: readonly T[]): T | undefined {
+  if (refund.amount <= 0 || !refund.payee) {
+    return undefined;
+  }
+  return rows
+    .filter(
+      (row) =>
+        row.account === refund.account &&
+        row.payee === refund.payee &&
+        row.amount === -refund.amount &&
+        row.date <= refund.date &&
+        daysBetween(row.date, refund.date) <= REFUND_DAYS,
     )
     .sort((a, b) => b.date.localeCompare(a.date))[0];
 }

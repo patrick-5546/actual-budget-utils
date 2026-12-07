@@ -1,8 +1,8 @@
 import * as api from '@actual-app/api';
 import { type Target, withBudget } from '../actual/client.ts';
 import { loadCategoryHints } from '../config.ts';
-import { feePurchase, isForeignFee } from '../fees.ts';
 import { type Llm, withLlm } from '../llm/copilot.ts';
+import { feePurchase, isForeignFee, refundPurchase } from '../purchases.ts';
 import { formatCents } from '../util/money.ts';
 
 const BATCH = 40;
@@ -75,7 +75,7 @@ async function guess(
  * then set each guess and tag it #ai-guess so it can be reviewed in Actual
  * (filter on the tag; fixing one teaches Actual's payee rules). A foreign
  * transaction fee gets its purchase's category instead, tagged only when
- * that category is a guess too.
+ * that category is a guess too; a refund gets its purchase's, always tagged.
  */
 export async function guessCategories(options: {
   since?: string;
@@ -106,11 +106,8 @@ export async function guessCategories(options: {
       if (account.offbudget || account.closed) {
         continue;
       }
-      for (const t of await api.getTransactions(
-        account.id,
-        options.since ?? '1900-01-01',
-        '2100-12-31',
-      )) {
+      // All of it, so a refund finds a purchase from before --since.
+      for (const t of await api.getTransactions(account.id, '1900-01-01', '2100-12-31')) {
         if (t.transfer_id || t.is_parent || t.starting_balance_flag) {
           continue;
         }
@@ -126,16 +123,19 @@ export async function guessCategories(options: {
         });
       }
     }
-    const candidates = rows.filter((row) => !row.category);
+    const candidates = rows.filter(
+      (row) => !row.category && (!options.since || row.date >= options.since),
+    );
     if (candidates.length === 0) {
       console.log('Every on-budget transaction already has a category.');
       return;
     }
-    const purchases = new Map<string, Candidate>();
-    for (const row of candidates.filter((r) => isForeignFee(r.importedPayee))) {
-      const purchase = feePurchase(row, rows);
+    const purchases = new Map<string, { purchase: Candidate; fee: boolean }>();
+    for (const row of candidates) {
+      const fee = isForeignFee(row.importedPayee);
+      const purchase = fee ? feePurchase(row, rows) : refundPurchase(row, rows);
       if (purchase) {
-        purchases.set(row.id, purchase);
+        purchases.set(row.id, { purchase, fee });
       }
     }
     const asked = candidates.filter((row) => !purchases.has(row.id));
@@ -151,16 +151,19 @@ export async function guessCategories(options: {
         : new Map<string, string>();
     let set = 0;
     for (const row of candidates) {
-      const purchase = purchases.get(row.id);
+      const match = purchases.get(row.id);
+      const purchase = match?.purchase;
       const category = purchase
         ? (purchase.category ?? guesses.get(purchase.id))
         : guesses.get(row.id);
-      // Guesses get tagged, and so does a fee whose purchase was guessed.
-      const tagged = !purchase?.category;
+      // Only a fee whose purchase has a category is certain enough to skip review.
+      const tagged = !(match?.fee && purchase?.category);
       console.log(
         `${row.date} ${row.account.slice(0, 24).padEnd(24)} ${formatCents(row.amount).padStart(10)} ` +
           `${row.payee.slice(0, 30).padEnd(30)} → ${category ?? '(no guess)'}` +
-          (purchase ? ` (fee on ${purchase.date} ${purchase.payee})` : ''),
+          (purchase
+            ? ` (${match.fee ? 'fee on' : 'refund of'} ${purchase.date} ${purchase.payee})`
+            : ''),
       );
       if (!category) {
         continue;

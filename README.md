@@ -86,7 +86,9 @@ is `migration/`; none of it may be committed.
 3. Let Copilot categorize what the rules left uncategorized, then review the
    guesses in Actual by searching `#ai-guess`; correcting one teaches Actual's
    payee rules. A foreign transaction fee instead gets the category of the
-   purchase it was charged on (3% of it, on the same card):
+   purchase it was charged on (3% of it, on the same card). A refund gets the
+   category of the purchase it returns (same account, payee and amount, in
+   the 90 days before), tagged for review like the guesses:
 
    ```sh
    node src/cli.ts guess-categories --dry-run

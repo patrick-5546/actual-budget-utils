@@ -171,7 +171,10 @@ After the server build, import your past bank CSVs once, up to the cutoff
 (`node src/cli.ts import --until <cutoff> --dry-run <files>`, then without
 `--dry-run`). Rows that match the migrated history just gain an import id; the
 few new ones are transactions Firefly's importer dropped, such as identical
-purchases on the same day.
+purchases on the same day, and `migrate verify` then reports exactly those.
+Leave out Wealthfront's files: the migration already took what it needs from
+the all-time file, and Firefly's own ids on a few 2024 rows keep them from
+matching, so they would come in twice.
 
 ## Upgrading
 

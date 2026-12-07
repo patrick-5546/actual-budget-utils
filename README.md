@@ -81,7 +81,7 @@ is `migration/`; none of it may be committed.
    bank's own, or one derived from its date, amount, description and position
    among identical rows). Without one, Actual matches a row to an existing
    transaction with the same amount within a week. `--since YYYY-MM-DD`
-   ignores older rows.
+   ignores older rows, and `--until YYYY-MM-DD` newer ones.
 
 3. Let Copilot categorize what the rules left uncategorized, then review the
    guesses in Actual by searching `#ai-guess`; correcting one teaches Actual's
@@ -167,11 +167,11 @@ against Firefly. It also prints each account's balance on the cutoff, with
 the balance the raw bank files imply, to compare with your statements.
 `--server` only loads into a budget with no accounts yet.
 
-After the server build, import your past bank CSVs once
-(`node src/cli.ts import --dry-run <files>`, then without `--dry-run`). Rows
-that match the migrated history just gain an import id; the few new ones are
-transactions Firefly's importer dropped, such as identical purchases on the
-same day.
+After the server build, import your past bank CSVs once, up to the cutoff
+(`node src/cli.ts import --until <cutoff> --dry-run <files>`, then without
+`--dry-run`). Rows that match the migrated history just gain an import id; the
+few new ones are transactions Firefly's importer dropped, such as identical
+purchases on the same day.
 
 ## Upgrading
 

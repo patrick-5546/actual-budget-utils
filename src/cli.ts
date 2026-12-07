@@ -53,6 +53,7 @@ program
   .argument('<paths...>', 'CSV files or folders')
   .option('--dry-run', 'show what would be added and matched without changing anything')
   .option('--since <date>', 'ignore rows dated before YYYY-MM-DD')
+  .option('--until <date>', 'ignore rows dated after YYYY-MM-DD')
   .option('--local <budgetId>', 'use a local rehearsal budget instead of the server one')
   .action(importFiles);
 

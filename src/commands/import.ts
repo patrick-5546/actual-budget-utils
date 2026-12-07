@@ -46,10 +46,15 @@ interface Pending {
 /** Import bank CSV files into the budget (or, with dryRun, report what would change). */
 export async function importFiles(
   paths: string[],
-  options: { dryRun?: boolean; since?: string; local?: string },
+  options: { dryRun?: boolean; since?: string; until?: string; local?: string },
 ): Promise<void> {
-  if (options.since && !/^\d{4}-\d{2}-\d{2}$/.test(options.since)) {
-    throw new Error(`--since must be a YYYY-MM-DD date, not ${options.since}`);
+  for (const [flag, value] of [
+    ['--since', options.since],
+    ['--until', options.until],
+  ] as const) {
+    if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      throw new Error(`${flag} must be a YYYY-MM-DD date, not ${value}`);
+    }
   }
   const files = csvFilesIn(paths);
   if (files.length === 0) {
@@ -84,6 +89,10 @@ export async function importFiles(
     parsed.rows.forEach((row, i) => {
       if (options.since && row.date < options.since) {
         count(`before ${options.since}`);
+        return;
+      }
+      if (options.until && row.date > options.until) {
+        count(`after ${options.until}`);
         return;
       }
       const account = accounts[row.accountKey];

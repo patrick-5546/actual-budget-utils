@@ -2,6 +2,7 @@
   "accounts": {
     "chase:1234": "Chase Sapphire Preferred",
     "capitalone:5678": "Capital One SavorOne",
+    "capitalone:9012": "Capital One SavorOne",
     "bmo": "BMO Harris Cash Back",
     "citi": "Citi Costco",
     "bilt": "Bilt",
@@ -9,5 +10,8 @@
     "wealthfront:Automated Bond Portfolio": "Wealthfront Automated Bond Portfolio",
     "paypal": "PayPal",
     "paypal:savings": "PayPal Savings"
+  },
+  "categories": {
+    "capitalone:9012": "Gifts"
   }
 }

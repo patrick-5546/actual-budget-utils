@@ -38,7 +38,10 @@ is `migration/`; none of it may be committed.
   Wealthfront account name. A Wealthfront `Transfer` row whose description
   is a mapped key (an investment account) imports as a transfer; other
   `Transfer` rows move money between cash-account categories and are
-  skipped. PayPal's moves to PayPal Savings use `paypal:savings`.
+  skipped. PayPal's moves to PayPal Savings use `paypal:savings`. Under
+  `categories`, a key can get a category that every new row from it is
+  given, whatever the rules say, e.g. an authorized user's card whose
+  charges are all gifts.
 - `config/payees.csv` names payees: each row maps a payee key (the bank
   description without store numbers and codes) to the payee name. Edit the
   `payee` column freely; the importer uses it. The migration creates a rule
@@ -141,7 +144,9 @@ and sorts those rows to the top:
   category and `check` for the LLM's suggestions, biggest amounts first; it's
   blank once you've changed the decision. To recategorize any other
   transaction, add a row with its `id` (`ff:<Firefly journal id>`) and a
-  `decision`; `migrate suggest` fills in the other columns.
+  `decision`; `migrate suggest` fills in the other columns. A decision such
+  as `Salary 188.80; Discretionary 188.80` splits the transaction; the
+  unsigned amounts must add up to its amount.
 - `config/payees.csv`: payee names. `rule` is the category that the
   migration's rule for the name sets, and `count` is how many transactions
   show the name; keys only seen on transfers sit at the bottom. `check` flags

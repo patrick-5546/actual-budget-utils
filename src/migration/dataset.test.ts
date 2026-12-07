@@ -66,3 +66,21 @@ test('history categories split by payee, and a decision overrides any row', () =
   });
   assert.deepEqual(dataset.addedCategories, []);
 });
+
+test('a split decision becomes parts that add up to the row', () => {
+  const build = (decision: string) =>
+    buildDataset({ budgets: [] } as unknown as FireflySnapshot, config, sources, {
+      byRow: new Map([['ff:3', decision]]),
+      transfers: { unlinked: new Set(), linked: new Set() },
+      payees: new Map(),
+    });
+  const split = build('Shopping 60; Other Income 40.00').transactions.find(
+    (t) => t.sourceId === 'ff:3',
+  );
+  assert.equal(split?.category, null);
+  assert.deepEqual(split?.splits, [
+    { amount: 6000, category: 'Shopping' },
+    { amount: 4000, category: 'Other Income' },
+  ]);
+  assert.throws(() => build('Shopping 60; Other Income 30'), /adds up to 90\.00, not 100\.00/);
+});

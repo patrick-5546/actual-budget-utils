@@ -39,6 +39,8 @@ interface Pending {
   transferTo?: string;
   /** From a Venmo statement in the same import. */
   notes: string | null;
+  /** The category config/accounts.json gives every row from this account key. */
+  category?: string;
 }
 
 /** Import bank CSV files into the budget (or, with dryRun, report what would change). */
@@ -53,7 +55,7 @@ export async function importFiles(
   if (files.length === 0) {
     throw new Error('No CSV files to import');
   }
-  const accounts = loadAccountsConfig().accounts;
+  const { accounts, categories } = loadAccountsConfig();
   const payees = payeeMap();
   const byAccount = new Map<string, Pending[]>();
   const skipped = new Map<string, number>();
@@ -106,6 +108,7 @@ export async function importFiles(
           importedId: ids[i] as string,
           transferTo,
           notes: null,
+          category: categories[row.accountKey],
         });
       }
       byAccount.set(account, pending);
@@ -157,6 +160,12 @@ export async function importFiles(
     const transferPayees = new Map(
       (await api.getPayees()).flatMap((p) => (p.transfer_acct ? [[p.transfer_acct, p.id]] : [])),
     );
+    const categoryIds = new Map((await api.getCategories()).map((c) => [c.name, c.id]));
+    for (const name of new Set(Object.values(categories))) {
+      if (!categoryIds.has(name)) {
+        throw new Error(`config/accounts.json names the category ${name}, which the budget lacks`);
+      }
+    }
     console.log(options.dryRun ? 'Dry run: nothing will change.' : 'Importing…');
     for (const [account, pending] of ordered) {
       const id = accountId(account);
@@ -182,16 +191,40 @@ export async function importFiles(
       if (result.errors?.length) {
         throw new Error(`${account}: ${JSON.stringify(result.errors)}`);
       }
+      let categorized = 0;
       if (!options.dryRun) {
         // A matched row is in the bank's file, so it has cleared.
         for (const updated of result.updated) {
           await api.updateTransaction(updated, { cleared: true });
         }
+        // After the import, because its rules may set another category.
+        const fixed = new Map(
+          pending.flatMap((p) => (p.category ? [[p.importedId, p.category] as const] : [])),
+        );
+        const added = new Set(result.added);
+        const dates = pending
+          .filter((p) => p.category)
+          .map((p) => p.row.date)
+          .sort();
+        if (fixed.size > 0 && added.size > 0) {
+          for (const t of await api.getTransactions(
+            id,
+            dates[0] as string,
+            dates.at(-1) as string,
+          )) {
+            const category = t.imported_id ? fixed.get(t.imported_id) : undefined;
+            if (category && added.has(t.id) && !t.transfer_id) {
+              await api.updateTransaction(t.id, { category: categoryIds.get(category) });
+              categorized += 1;
+            }
+          }
+        }
       }
       const unchanged = pending.length - result.added.length - result.updated.length;
       console.log(
         `  ${account}: ${pending.length} rows, ${result.added.length} new, ` +
-          `${result.updated.length} matched existing transactions, ${unchanged} already imported`,
+          `${result.updated.length} matched existing transactions, ${unchanged} already imported` +
+          (categorized > 0 ? `; ${categorized} categorized by config/accounts.json` : ''),
       );
     }
   });

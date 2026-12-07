@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FireflySnapshot } from '../firefly/snapshot.ts';
 import { payeeName } from '../payees.ts';
-import { parseCents } from '../util/money.ts';
+import { formatCents, parseCents } from '../util/money.ts';
 import type { MigrationAccount, MigrationConfig } from './config.ts';
 import { pairTransfers, type SourceRow, type TransferPair } from './pairing.ts';
 import type { TransferOverrides } from './review.ts';
@@ -11,6 +11,8 @@ export const STARTING_BALANCES_CATEGORY = 'Starting Balances';
 export const STARTING_BALANCE_PAYEE = 'Starting Balance';
 export const TRANSFER_DECISION = 'transfer:';
 export const UNCATEGORIZED_DECISION = 'uncategorized';
+/** Separates the parts of a split decision, e.g. `Salary 188.80; Discretionary 188.80`. */
+export const SPLIT_SEPARATOR = ';';
 
 /** One Actual transaction, with names that the loader resolves to ids. */
 export interface DatasetTransaction {
@@ -25,7 +27,10 @@ export interface DatasetTransaction {
   /** For transfers: the other account's name and transaction id. */
   transferAccount: string | null;
   transferId: string | null;
+  /** Null for a split transaction, whose parts have the categories. */
   category: string | null;
+  /** A split transaction's parts: signed cents that add up to `amount`. */
+  splits?: { amount: number; category: string }[];
   importedPayee: string | null;
   notes: string | null;
   importedId: string | null;
@@ -56,8 +61,8 @@ export interface Dataset {
 
 export interface Decisions {
   /**
-   * Row id → decision (category name, `transfer:<account>`, or
-   * `uncategorized`): review rows, and any other row the reviewer overrides.
+   * Row id → decision (category name, `transfer:<account>`, `uncategorized`,
+   * or a split): review rows, and any other row the reviewer overrides.
    */
   byRow: Map<string, string>;
   /** Transfer pairs the reviewer unlinked or linked by hand. */
@@ -106,6 +111,32 @@ export function reviewScope(
         (r.amount < 0 && config.reviewWithdrawalCategories.includes(r.fireflyCategory))),
   );
   return { pairs, reviewRows };
+}
+
+/**
+ * The parts of a split decision, `<category> <amount>; <category> <amount>`:
+ * unsigned amounts that add up to the row's.
+ */
+function parseSplit(row: SourceRow, decision: string): { amount: number; category: string }[] {
+  const parts = decision.split(SPLIT_SEPARATOR).map((part) => {
+    const match = /^(.+?)\s+(\d+(?:\.\d{1,2})?)$/.exec(part.trim());
+    if (!match) {
+      throw new Error(
+        `${row.id}: split part ${JSON.stringify(part.trim())} isn't "<category> <amount>"`,
+      );
+    }
+    return {
+      category: match[1] as string,
+      amount: Math.sign(row.amount) * parseCents(match[2] as string),
+    };
+  });
+  const total = parts.reduce((sum, part) => sum + part.amount, 0);
+  if (total !== row.amount) {
+    throw new Error(
+      `${row.id}: the split adds up to ${formatCents(Math.abs(total))}, not ${formatCents(Math.abs(row.amount))}`,
+    );
+  }
+  return parts;
 }
 
 /** Turn the sources and the reviewed decisions into the transactions, categories and budgets to load. */
@@ -199,7 +230,8 @@ export function buildDataset(
     }
     // Any row can be given a decision; review rows need one.
     const decision = decisions.byRow.get(row.id)?.trim();
-    let categoryName: string | null;
+    let categoryName: string | null = null;
+    let splits: DatasetTransaction['splits'];
     if (row.openingBalance) {
       categoryName = STARTING_BALANCES_CATEGORY;
     } else if (decision) {
@@ -207,14 +239,15 @@ export function buildDataset(
         pushTransfer(row, account(decision.slice(TRANSFER_DECISION.length).trim()).name);
         continue;
       }
-      categoryName = decision.toLowerCase() === UNCATEGORIZED_DECISION ? null : category(decision);
+      if (decision.includes(SPLIT_SEPARATOR)) {
+        splits = parseSplit(row, decision).map((s) => ({ ...s, category: category(s.category) }));
+      } else if (decision.toLowerCase() !== UNCATEGORIZED_DECISION) {
+        categoryName = category(decision);
+      }
     } else if (reviewIds.has(row.id)) {
       undecided.push(row);
-      categoryName = null;
-    } else {
-      categoryName = row.fireflyCategory
-        ? fireflyCategory(row.fireflyCategory, payee(row.description))
-        : null;
+    } else if (row.fireflyCategory) {
+      categoryName = fireflyCategory(row.fireflyCategory, payee(row.description));
     }
     transactions.push({
       id: randomUUID(),
@@ -226,6 +259,7 @@ export function buildDataset(
       transferAccount: null,
       transferId: null,
       category: categoryName,
+      ...(splits ? { splits } : {}),
       importedPayee: row.openingBalance ? null : row.description,
       notes: row.notes,
       importedId: row.importedId,

@@ -98,6 +98,14 @@ export async function loadDataset(
           ? { payee: transferPayee(t.transferAccount), transfer_id: t.transferId ?? undefined }
           : { payee_name: t.payee ?? undefined }),
         ...(t.category ? { category: categoryId(t.category) } : {}),
+        ...(t.splits
+          ? {
+              subtransactions: t.splits.map((part) => ({
+                amount: part.amount,
+                category: categoryId(part.category),
+              })),
+            }
+          : {}),
         ...(t.importedPayee ? { imported_payee: t.importedPayee } : {}),
         ...(t.notes ? { notes: t.notes } : {}),
         ...(t.importedId ? { imported_id: t.importedId } : {}),

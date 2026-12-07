@@ -65,6 +65,11 @@ export function fireflyEnv(): FireflyEnv {
  */
 const AccountsConfig = z.object({
   accounts: z.record(z.string(), z.string().min(1)),
+  /**
+   * Account keys whose rows always get one category, whatever the rules say,
+   * e.g. an authorized user's card whose charges are all gifts.
+   */
+  categories: z.record(z.string(), z.string().min(1)).default({}),
 });
 export type AccountsConfig = z.infer<typeof AccountsConfig>;
 

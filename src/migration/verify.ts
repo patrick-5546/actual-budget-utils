@@ -55,27 +55,31 @@ export async function verifyBudget(
   const rows: Row[] = [];
   for (const account of accounts) {
     for (const t of await api.getTransactions(account.id, '1900-01-01', '2100-12-31')) {
-      if (t.is_parent) {
-        continue;
+      // A split transaction counts as its parts.
+      const parts = t.is_parent ? (t.subtransactions ?? []) : t.is_child ? [] : [t];
+      for (const part of parts) {
+        rows.push({
+          id: part.id,
+          account: account.name,
+          date: t.date,
+          amount: part.amount,
+          category: part.category ? (categoryName.get(part.category) ?? part.category) : null,
+          transferId: part.transfer_id ?? null,
+        });
       }
-      rows.push({
-        id: t.id,
-        account: account.name,
-        date: t.date,
-        amount: t.amount,
-        category: t.category ? (categoryName.get(t.category) ?? t.category) : null,
-        transferId: t.transfer_id ?? null,
-      });
     }
   }
 
   console.log('Checking the budget against the migration dataset…');
-  if (rows.length !== dataset.transactions.length) {
-    fail(`${dataset.transactions.length} transactions expected, the budget has ${rows.length}`);
+  const expected = dataset.transactions.flatMap((t) =>
+    t.splits ? t.splits.map((part) => ({ ...t, ...part })) : [t],
+  );
+  if (rows.length !== expected.length) {
+    fail(`${expected.length} transactions expected, the budget has ${rows.length}`);
   }
   const want = { months: new Map<string, number>(), categories: new Map<string, number>() };
   const got = { months: new Map<string, number>(), categories: new Map<string, number>() };
-  for (const t of dataset.transactions) {
+  for (const t of expected) {
     add(want.months, `${t.account} ${t.date.slice(0, 7)}`, t.amount);
     add(want.categories, `${t.category ?? '(none)'} ${t.date.slice(0, 7)}`, t.amount);
   }

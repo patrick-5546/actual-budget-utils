@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Migrate from Firefly III to Actual Budget, and import, categorize and summarize transactions in Actual.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.18"

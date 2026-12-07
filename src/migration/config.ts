@@ -34,6 +34,17 @@ const MigrationConfig = z.object({
   categoryGroups: z.array(z.object({ name: z.string(), categories: z.array(z.string()) })),
   /** Categories in Actual's income group. */
   incomeCategories: z.array(z.string()),
+  /**
+   * Firefly categories that become several Actual ones, by payee name, e.g.
+   * {"Income": {"Employer": "Salary", "*": "Other Income"}}; `*` is every
+   * other payee. Firefly's rules that set them give way to payee rules.
+   */
+  categoryByPayee: z
+    .record(z.string(), z.record(z.string(), z.string()))
+    .refine((map) => Object.values(map).every((byPayee) => '*' in byPayee), {
+      message: 'every categoryByPayee entry needs a "*" category for the other payees',
+    })
+    .default({}),
   /** Group for categories that only appear in the review CSV's decisions. */
   newCategoryGroup: z.string().default('One-off'),
   /** The Firefly category used for transfers and pass-through workarounds. */

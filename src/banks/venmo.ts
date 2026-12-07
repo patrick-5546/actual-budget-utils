@@ -9,6 +9,8 @@ import { parseCents } from '../util/money.ts';
  * "Venmo - Payment" rows were, so they're copied onto those rows instead.
  */
 export interface VenmoRow {
+  /** Venmo's transaction ID, the same in overlapping statements. */
+  id: string;
   date: string;
   type: string;
   note: string;
@@ -57,6 +59,7 @@ export function parseVenmoStatement(text: string): VenmoRow[] {
         throw new Error(`Venmo row ${column(cells, 'ID')} has an unreadable date`);
       }
       return {
+        id: column(cells, 'ID'),
         date,
         type: column(cells, 'Type'),
         note: column(cells, 'Note'),
@@ -71,28 +74,59 @@ export function parseVenmoStatement(text: string): VenmoRow[] {
 /**
  * The notes for the bank rows Venmo created: a payment funded by the bank
  * appears there as the same outgoing amount; a cashout appears as an
- * incoming amount, described by the payments received since the last one.
+ * incoming amount, described by the payment it cashed out. Pass the rows of
+ * every statement at once: a payment and its cashout can be in different
+ * months.
  */
 export function venmoBankNotes(rows: readonly VenmoRow[]): VenmoNote[] {
+  const unique = new Map(rows.map((row) => [row.id, row]));
+  const sorted = [...unique.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const isCashout = (row: VenmoRow) => /transfer/i.test(row.type) && row.amount < 0;
+  const isReceived = (row: VenmoRow) => row.amount > 0 && !/transfer/i.test(row.type);
+  const charge = (row: VenmoRow) => /charge/i.test(row.type);
+  const from = (row: VenmoRow) => `from ${charge(row) ? row.to : row.from}: ${row.note}`;
+
+  // Each payment is usually cashed out by itself, so a cashout of exactly
+  // one payment's amount is that payment, even when several arrived first.
+  const used = new Set<VenmoRow>();
+  const cashedOut = new Map<VenmoRow, VenmoRow>();
+  for (const cashout of sorted.filter(isCashout)) {
+    const payment = sorted.findLast(
+      (row) =>
+        isReceived(row) &&
+        !used.has(row) &&
+        row.amount === -cashout.amount &&
+        row.date <= cashout.date,
+    );
+    if (payment) {
+      used.add(payment);
+      cashedOut.set(cashout, payment);
+    }
+  }
+
   const notes: VenmoNote[] = [];
-  let received: string[] = [];
-  for (const row of [...rows].sort((a, b) => a.date.localeCompare(b.date))) {
-    const isTransfer = /transfer/i.test(row.type);
-    const charge = /charge/i.test(row.type);
-    if (isTransfer && row.amount < 0) {
+  let received: VenmoRow[] = [];
+  for (const row of sorted) {
+    if (isCashout(row)) {
+      const payment = cashedOut.get(row);
+      // Otherwise it cashed out the unmatched payments received since the
+      // last cashout that had no exact match.
+      const described = payment ? [payment] : received.filter((r) => !used.has(r));
+      if (!payment) {
+        received = [];
+      }
       notes.push({
         date: row.date,
         amount: -row.amount,
-        note: received.length > 0 ? `Venmo ${received.join('; ')}` : 'Venmo cashout',
+        note: described.length > 0 ? `Venmo ${described.map(from).join('; ')}` : 'Venmo cashout',
       });
-      received = [];
-    } else if (row.amount > 0 && !isTransfer) {
-      received.push(`from ${charge ? row.to : row.from}: ${row.note}`);
+    } else if (isReceived(row)) {
+      received.push(row);
     } else if (row.amount < 0 && row.fundingSource && !/venmo balance/i.test(row.fundingSource)) {
       notes.push({
         date: row.date,
         amount: row.amount,
-        note: `Venmo to ${charge ? row.from : row.to}: ${row.note}`,
+        note: `Venmo to ${charge(row) ? row.from : row.to}: ${row.note}`,
       });
     }
   }

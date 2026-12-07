@@ -56,7 +56,11 @@
       "categories": ["Reimbursable"]
     }
   ],
-  "incomeCategories": ["Income"],
+  "incomeCategories": ["Salary", "Other Income"],
+  "categoryByPayee": {
+    "Income": { "Employer": "Salary", "*": "Other Income" }
+  },
+  "offBudgetInflowCategory": "Other Income",
   "rawFiles": ["migration/raw/Checking - All-time.csv"],
   "rolloverCategories": ["Reimbursable"],
   "venmoStatements": ["migration/raw/venmo"]

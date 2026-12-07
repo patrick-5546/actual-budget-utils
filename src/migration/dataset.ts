@@ -55,7 +55,10 @@ export interface Dataset {
 }
 
 export interface Decisions {
-  /** Review row id → decision (category name, `transfer:<account>`, or `uncategorized`). */
+  /**
+   * Row id → decision (category name, `transfer:<account>`, or
+   * `uncategorized`): review rows, and any other row the reviewer overrides.
+   */
   byRow: Map<string, string>;
   /** Transfer pairs the reviewer unlinked or linked by hand. */
   transfers: TransferOverrides;
@@ -180,6 +183,11 @@ export function buildDataset(
   const pairedIds = new Set(pairs.flatMap((p) => [p.out.id, p.in.id]));
   const reviewIds = new Set(reviewRows.map((r) => r.id));
   const undecided: SourceRow[] = [];
+  /** The Actual category for a Firefly one, which categoryByPayee may split by payee. */
+  const fireflyCategory = (name: string, payeeName: string): string => {
+    const byPayee = config.categoryByPayee[name];
+    return category(byPayee ? (byPayee[payeeName] ?? (byPayee['*'] as string)) : name);
+  };
 
   for (const row of [...sources.firefly, ...sources.raw]) {
     if (pairedIds.has(row.id)) {
@@ -189,24 +197,24 @@ export function buildDataset(
       pushTransfer(row, row.transferTo);
       continue;
     }
+    // Any row can be given a decision; review rows need one.
+    const decision = decisions.byRow.get(row.id)?.trim();
     let categoryName: string | null;
     if (row.openingBalance) {
       categoryName = STARTING_BALANCES_CATEGORY;
-    } else if (reviewIds.has(row.id)) {
-      const decision = decisions.byRow.get(row.id)?.trim();
-      if (!decision) {
-        undecided.push(row);
-        categoryName = null;
-      } else if (decision.toLowerCase().startsWith(TRANSFER_DECISION)) {
+    } else if (decision) {
+      if (decision.toLowerCase().startsWith(TRANSFER_DECISION)) {
         pushTransfer(row, account(decision.slice(TRANSFER_DECISION.length).trim()).name);
         continue;
-      } else if (decision.toLowerCase() === UNCATEGORIZED_DECISION) {
-        categoryName = null;
-      } else {
-        categoryName = category(decision);
       }
+      categoryName = decision.toLowerCase() === UNCATEGORIZED_DECISION ? null : category(decision);
+    } else if (reviewIds.has(row.id)) {
+      undecided.push(row);
+      categoryName = null;
     } else {
-      categoryName = row.fireflyCategory ? category(row.fireflyCategory) : null;
+      categoryName = row.fireflyCategory
+        ? fireflyCategory(row.fireflyCategory, payee(row.description))
+        : null;
     }
     transactions.push({
       id: randomUUID(),

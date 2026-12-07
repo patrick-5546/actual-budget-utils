@@ -99,6 +99,13 @@ export function buildRules(
     if (target === config.transfersCategory) {
       continue;
     }
+    if (target in config.categoryByPayee) {
+      notes.push(
+        `Firefly rule ${JSON.stringify(rule.title)}: skipped, ${target} is split by payee ` +
+          '(payee rules from the history take its place)',
+      );
+      continue;
+    }
     const conditions: RuleSpec['conditions'] = [];
     for (const trigger of rule.triggers.filter((t) => t.active && t.value)) {
       const value = trigger.value ?? '';

@@ -1,6 +1,7 @@
 import * as api from '@actual-app/api';
 import { type Target, withBudget } from '../actual/client.ts';
 import { loadCategoryHints } from '../config.ts';
+import { feePurchase, isForeignFee } from '../fees.ts';
 import { type Llm, withLlm } from '../llm/copilot.ts';
 import { formatCents } from '../util/money.ts';
 
@@ -15,6 +16,8 @@ interface Candidate {
   payee: string;
   importedPayee: string;
   notes: string;
+  /** The category's name, for transactions that have one. */
+  category: string | null;
 }
 
 function prompt(rows: readonly Candidate[], categories: readonly string[]): string {
@@ -70,7 +73,9 @@ async function guess(
 /**
  * Ask Copilot to categorize the transactions that rules left uncategorized,
  * then set each guess and tag it #ai-guess so it can be reviewed in Actual
- * (filter on the tag; fixing one teaches Actual's payee rules).
+ * (filter on the tag; fixing one teaches Actual's payee rules). A foreign
+ * transaction fee gets its purchase's category instead, tagged only when
+ * that category is a guess too.
  */
 export async function guessCategories(options: {
   since?: string;
@@ -91,10 +96,12 @@ export async function guessCategories(options: {
     ? { kind: 'local', budgetId: options.local }
     : { kind: 'server' };
   await withBudget(target, async () => {
-    const categories = (await api.getCategories()).filter((c) => !c.hidden);
+    const allCategories = await api.getCategories();
+    const categories = allCategories.filter((c) => !c.hidden);
     const categoryId = new Map(categories.map((c) => [c.name, c.id]));
+    const categoryName = new Map(allCategories.map((c) => [c.id, c.name]));
     const payeeName = new Map((await api.getPayees()).map((p) => [p.id, p.name]));
-    const candidates: Candidate[] = [];
+    const rows: Candidate[] = [];
     for (const account of await api.getAccounts()) {
       if (account.offbudget || account.closed) {
         continue;
@@ -104,10 +111,10 @@ export async function guessCategories(options: {
         options.since ?? '1900-01-01',
         '2100-12-31',
       )) {
-        if (t.category || t.transfer_id || t.is_parent || t.starting_balance_flag) {
+        if (t.transfer_id || t.is_parent || t.starting_balance_flag) {
           continue;
         }
-        candidates.push({
+        rows.push({
           id: t.id,
           date: t.date,
           account: account.name,
@@ -115,35 +122,58 @@ export async function guessCategories(options: {
           payee: (t.payee && payeeName.get(t.payee)) || '',
           importedPayee: t.imported_payee ?? '',
           notes: t.notes ?? '',
+          category: (t.category && categoryName.get(t.category)) || null,
         });
       }
     }
+    const candidates = rows.filter((row) => !row.category);
     if (candidates.length === 0) {
       console.log('Every on-budget transaction already has a category.');
       return;
     }
-    const guesses = await withLlm(options.model, (llm) =>
-      guess(
-        llm,
-        candidates,
-        categories.map((c) => c.name),
-      ),
-    );
+    const purchases = new Map<string, Candidate>();
+    for (const row of candidates.filter((r) => isForeignFee(r.importedPayee))) {
+      const purchase = feePurchase(row, rows);
+      if (purchase) {
+        purchases.set(row.id, purchase);
+      }
+    }
+    const asked = candidates.filter((row) => !purchases.has(row.id));
+    const guesses =
+      asked.length > 0
+        ? await withLlm(options.model, (llm) =>
+            guess(
+              llm,
+              asked,
+              categories.map((c) => c.name),
+            ),
+          )
+        : new Map<string, string>();
+    let set = 0;
     for (const row of candidates) {
-      const category = guesses.get(row.id);
+      const purchase = purchases.get(row.id);
+      const category = purchase
+        ? (purchase.category ?? guesses.get(purchase.id))
+        : guesses.get(row.id);
+      // Guesses get tagged, and so does a fee whose purchase was guessed.
+      const tagged = !purchase?.category;
       console.log(
         `${row.date} ${row.account.slice(0, 24).padEnd(24)} ${formatCents(row.amount).padStart(10)} ` +
-          `${row.payee.slice(0, 30).padEnd(30)} → ${category ?? '(no guess)'}`,
+          `${row.payee.slice(0, 30).padEnd(30)} → ${category ?? '(no guess)'}` +
+          (purchase ? ` (fee on ${purchase.date} ${purchase.payee})` : ''),
       );
-      if (category && !options.dryRun) {
-        const notes = row.notes.includes(GUESS_TAG)
-          ? row.notes
-          : `${row.notes} ${GUESS_TAG}`.trim();
+      if (!category) {
+        continue;
+      }
+      set += 1;
+      if (!options.dryRun) {
+        const notes =
+          !tagged || row.notes.includes(GUESS_TAG) ? row.notes : `${row.notes} ${GUESS_TAG}`.trim();
         await api.updateTransaction(row.id, { category: categoryId.get(category), notes });
       }
     }
     console.log(
-      `${guesses.size} of ${candidates.length} uncategorized transactions guessed` +
+      `${set} of ${candidates.length} uncategorized transactions categorized` +
         (options.dryRun
           ? ' (dry run: nothing changed)'
           : `; review them in Actual by searching ${GUESS_TAG}`),

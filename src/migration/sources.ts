@@ -103,8 +103,8 @@ export function collectSources(
   }
 
   const statements = csvFilesIn(config.venmoStatements);
-  const notes = statements.flatMap((file) =>
-    venmoBankNotes(parseVenmoStatement(readFileSync(file, 'utf8'))),
+  const notes = venmoBankNotes(
+    statements.flatMap((file) => parseVenmoStatement(readFileSync(file, 'utf8'))),
   );
   const unmatched = applyVenmoNotes(firefly, notes);
 

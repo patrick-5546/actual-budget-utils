@@ -47,7 +47,9 @@ is `migration/`; none of it may be committed.
   categorizes that payee's new transactions.
 - `config/category_hints.md` is free-form guidance for the LLM commands.
 - `config/migration.json` drives the migration (accounts, category groups,
-  the cutoff date, raw files).
+  the cutoff date, raw files). `categoryByPayee` splits a Firefly category
+  into several by payee, e.g. Firefly's one Income into Salary, Interest &
+  Rewards and Other Income.
 
 ## Monthly workflow
 
@@ -59,7 +61,9 @@ is `migration/`; none of it may be committed.
      categories are skipped, transfers to the bond portfolio are kept.
    - Venmo (optional): the month's statement. Nothing is imported from it;
      its notes (who paid whom, for what) are copied onto the matching
-     Wealthfront "Venmo" rows in the same import.
+     Wealthfront "Venmo" rows in the same import. A cashout is described by
+     the payment of the same amount, so include last month's statement when
+     a payment from its last days was cashed out this month.
 
 2. Preview, then import. Card files are imported before cash accounts, so a
    card payment rule creates the transfer that the cash account's file then
@@ -78,7 +82,8 @@ is `migration/`; none of it may be committed.
 
 3. Let Copilot categorize what the rules left uncategorized, then review the
    guesses in Actual by searching `#ai-guess`; correcting one teaches Actual's
-   payee rules:
+   payee rules. A foreign transaction fee instead gets the category of the
+   purchase it was charged on (3% of it, on the same card):
 
    ```sh
    node src/cli.ts guess-categories --dry-run
@@ -97,6 +102,11 @@ spending and income. That category rolls overspending over, so a
 reimbursement you're still waiting for stays visible as a negative balance
 from month to month without coming out of To Budget. Exclude the
 Pass-through group in reports to see only your usual income and expenses.
+
+Money you move to an account Actual doesn't track and back, such as a
+bank-bonus account or an account abroad, goes in **Untracked Accounts** in
+the same way. When a bonus comes back with it, split that transaction so the
+bonus is Interest & Rewards.
 
 Once a year, `node src/cli.ts budget year-summary 2027` prints each
 category's budgeted, spent and +/- for the year.
@@ -129,7 +139,9 @@ and sorts those rows to the top:
   Set `decision` to a category, `transfer:<account>` for an account Firefly
   didn't have, or `uncategorized`. `review` is `decide` for rows without a
   category and `check` for the LLM's suggestions, biggest amounts first; it's
-  blank once you've changed the decision.
+  blank once you've changed the decision. To recategorize any other
+  transaction, add a row with its `id` (`ff:<Firefly journal id>`) and a
+  `decision`; `migrate suggest` fills in the other columns.
 - `config/payees.csv`: payee names. `rule` is the category that the
   migration's rule for the name sets, and `count` is how many transactions
   show the name; keys only seen on transfers sit at the bottom. `check` flags

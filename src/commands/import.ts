@@ -7,7 +7,7 @@ import {
   applyVenmoNotes,
   isVenmoStatement,
   parseVenmoStatement,
-  type VenmoNote,
+  type VenmoRow,
   venmoBankNotes,
 } from '../banks/venmo.ts';
 import { loadAccountsConfig } from '../config.ts';
@@ -60,14 +60,14 @@ export async function importFiles(
   const count = (reason: string, n = 1) => skipped.set(reason, (skipped.get(reason) ?? 0) + n);
   const errors: string[] = [];
   const unknownKeys = new Set<string>();
-  const venmoNotes: VenmoNote[] = [];
+  const venmoRows: VenmoRow[] = [];
 
   for (const file of files) {
     let parsed: ReturnType<typeof parseBankFile>;
     try {
       const text = readFileSync(file, 'utf8');
       if (isVenmoStatement(text)) {
-        venmoNotes.push(...venmoBankNotes(parseVenmoStatement(text)));
+        venmoRows.push(...parseVenmoStatement(text));
         continue;
       }
       parsed = parseBankFile(file, parseCsv(text));
@@ -120,6 +120,7 @@ export async function importFiles(
     );
   }
 
+  const venmoNotes = venmoBankNotes(venmoRows);
   if (venmoNotes.length > 0) {
     const all = [...byAccount.values()].flat();
     const targets = all.map((p) => ({

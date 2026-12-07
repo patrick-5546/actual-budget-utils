@@ -58,7 +58,15 @@ export async function writeReviewFiles(
   const { pairs, reviewRows } = reviewScope(sources, config, overrides);
 
   writeTransferReviewFile(sources, config, pairs, overrides);
-  const categoryRows = await writeCategoryReviewFile(sources, config, reviewRows, llm, refresh);
+  const paired = new Set(pairs.flatMap((p) => [p.out.id, p.in.id]));
+  const categoryRows = await writeCategoryReviewFile(
+    sources,
+    config,
+    reviewRows,
+    paired,
+    llm,
+    refresh,
+  );
   // Payees last: their checks need the categories decided above.
   const decisions = new Map(categoryRows.map((row) => [row.id, row.decision]));
   await writePayeeReview(sources, config, llm, (payees) =>
@@ -204,36 +212,48 @@ async function writeCategoryReviewFile(
   sources: Sources,
   config: MigrationConfig,
   reviewRows: readonly SourceRow[],
+  paired: ReadonlySet<string>,
   llm: Llm | undefined,
   refresh: boolean,
 ): Promise<CategoryReviewRow[]> {
   const previous = new Map(readCategoryReview().map((row) => [row.id, row]));
-  if (refresh) {
-    // Forget suggestions the reviewer hasn't overridden, so they're asked again.
-    for (const [id, row] of previous) {
-      if (row.decision === row.suggestion) {
-        previous.set(id, { ...row, suggestion: '', decision: '' });
-      }
-    }
-  }
+  const reviewRow = (row: SourceRow, suggestion: string, decision: string) => ({
+    id: row.id,
+    date: row.date,
+    account: row.account,
+    amount: formatCents(row.amount),
+    description: row.description,
+    notes: row.notes ?? '',
+    firefly_category: row.fireflyCategory ?? '',
+    suggestion,
+    decision,
+  });
   const rows: CategoryReviewRow[] = reviewRows.map((row) => {
     const before = previous.get(row.id);
-    // New notes (e.g. from a Venmo statement) are new evidence: ask again,
-    // unless the reviewer already chose something else.
-    const stale =
-      before && before.notes !== (row.notes ?? '') && before.decision === before.suggestion;
-    return {
-      id: row.id,
-      date: row.date,
-      account: row.account,
-      amount: formatCents(row.amount),
-      description: row.description,
-      notes: row.notes ?? '',
-      firefly_category: row.fireflyCategory ?? '',
-      suggestion: stale ? '' : (before?.suggestion ?? ''),
-      decision: stale ? '' : (before?.decision ?? ''),
-    };
+    // Ask about a suggestion the reviewer hasn't overridden again with
+    // --refresh, or when the row has new notes (e.g. from a Venmo statement).
+    const again =
+      before !== undefined &&
+      before.decision === before.suggestion &&
+      (refresh || before.notes !== (row.notes ?? ''));
+    return again
+      ? reviewRow(row, '', '')
+      : reviewRow(row, before?.suggestion ?? '', before?.decision ?? '');
   });
+  // Rows the reviewer added to recategorize any other transaction stay.
+  const inScope = new Set(reviewRows.map((row) => row.id));
+  for (const row of [...sources.firefly, ...sources.raw]) {
+    const before = previous.get(row.id);
+    if (
+      before?.decision.trim() &&
+      !inScope.has(row.id) &&
+      !paired.has(row.id) &&
+      !row.transferTo &&
+      !row.openingBalance
+    ) {
+      rows.push(reviewRow(row, before.suggestion, before.decision));
+    }
+  }
   const categories = [
     ...config.categoryGroups.flatMap((g) => g.categories),
     ...config.incomeCategories,
@@ -353,9 +373,9 @@ function categoryPrompt(
     'evidence. Positive amounts are money coming in. Venmo is an app for paying people: a Venmo',
     'payment or cashout is spending, a reimbursement, or money for something sold, never a',
     'transfer. Small account-verification deposits and withdrawals ("Account Verify",',
-    '"Acctverify", "Penny Test") cancel out: use Income. Moves to or from bank accounts that',
-    'are not listed above (e.g. "Capital One (Account ****1234)", wire transfers) are',
-    `${UNCATEGORIZED_DECISION}.`,
+    '"Acctverify", "Penny Test") cancel out: give them all the same income category. Moves to',
+    'or from bank accounts that are not listed above (e.g. "Capital One (Account ****1234)",',
+    `wire transfers) are ${UNCATEGORIZED_DECISION}, unless the user hints say otherwise.`,
     ...(hints ? ['', 'User hints:', hints] : []),
     '',
     'Respond with ONLY a JSON object mapping each id to its choice, spelled exactly as listed.',

@@ -62,6 +62,8 @@
   },
   "offBudgetInflowCategory": "Other Income",
   "rawFiles": ["migration/raw/Checking - All-time.csv"],
+  "budgetType": "tracking",
   "rolloverCategories": ["Reimbursable"],
+  "rolloverFrom": "2026-01",
   "venmoStatements": ["migration/raw/venmo"]
 }

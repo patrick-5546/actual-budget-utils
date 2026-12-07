@@ -5,7 +5,7 @@ import { readSnapshot } from '../firefly/snapshot.ts';
 import { withLlm } from '../llm/copilot.ts';
 import { loadMigrationConfig } from '../migration/config.ts';
 import { buildDataset } from '../migration/dataset.ts';
-import { budgetIsEmpty, loadDataset } from '../migration/load.ts';
+import { applyBudgets, budgetIsEmpty, loadDataset } from '../migration/load.ts';
 import { readCategoryReview, transferOverrides } from '../migration/review.ts';
 import { buildRules } from '../migration/rules.ts';
 import { collectSources } from '../migration/sources.ts';
@@ -105,4 +105,12 @@ export async function migrateVerify(options: { local?: string }): Promise<void> 
     : ({ kind: 'server' } as const);
   const ok = await withBudget(target, () => verifyBudget(dataset, sources, config));
   process.exitCode = ok ? 0 : 1;
+}
+
+export async function migrateBudgets(options: { local?: string }): Promise<void> {
+  const { dataset } = prepare();
+  const target = options.local
+    ? ({ kind: 'local', budgetId: options.local } as const)
+    : ({ kind: 'server' } as const);
+  await withBudget(target, () => applyBudgets(dataset, (message) => console.log(`  ${message}`)));
 }

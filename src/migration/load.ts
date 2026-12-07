@@ -121,19 +121,7 @@ export async function loadDataset(
     await api.closeAccount(accountId(account.name));
   }
 
-  // One at a time: on a synced budget, batchBudgetUpdates returns before its
-  // changes are applied, and the first real load lost a month of them.
-  for (const budget of dataset.budgets) {
-    await api.setBudgetAmount(budget.month, categoryId(budget.category), budget.amount);
-  }
-  log(`set ${dataset.budgets.length} monthly budget amounts`);
-
-  const [firstMonth] = await api.getBudgetMonths();
-  if (firstMonth) {
-    for (const name of dataset.rolloverCategories) {
-      await api.setBudgetCarryover(firstMonth, categoryId(name), true);
-    }
-  }
+  await applyBudgets(dataset, log);
 
   const payeeIds = new Map((await api.getPayees()).map((p) => [p.name.toLowerCase(), p.id]));
   const payeeId = (value: string): string => {
@@ -170,3 +158,52 @@ export async function loadDataset(
   }
   log(`created ${rules.length} rules`);
 }
+
+/**
+ * Set the budget type, every month's budget amounts and the rollover flags.
+ * Running it again on a loaded budget re-applies them, e.g. after changing
+ * the budget type, since Actual keeps each type's amounts separately.
+ */
+export async function applyBudgets(
+  dataset: Dataset,
+  log: (message: string) => void,
+): Promise<void> {
+  if (((await api.getPreferences()).budgetType ?? 'envelope') !== dataset.budgetType) {
+    await api.setPreference('budgetType', dataset.budgetType);
+    log(`switched to ${dataset.budgetType} budgeting`);
+  }
+  const categoryIds = new Map((await api.getCategories()).map((c) => [c.name, c.id]));
+  const categoryId = (name: string): string => {
+    const id = categoryIds.get(name);
+    if (!id) {
+      throw new Error(`The budget has no category named ${JSON.stringify(name)}`);
+    }
+    return id;
+  };
+  // One at a time: on a synced budget, batchBudgetUpdates returns before its
+  // changes are applied, and the first real load lost a month of them.
+  for (const budget of dataset.budgets) {
+    await api.setBudgetAmount(budget.month, categoryId(budget.category), budget.amount);
+  }
+  log(`set ${dataset.budgets.length} monthly budget amounts`);
+
+  // A flag set for a month also applies to every later month.
+  const [firstMonth] = await api.getBudgetMonths();
+  if (firstMonth) {
+    for (const name of dataset.rolloverCategories) {
+      await api.setBudgetCarryover(firstMonth, categoryId(name), true);
+    }
+    if (dataset.rolloverFrom) {
+      for (const name of rolloverFromCategories(dataset)) {
+        await api.setBudgetCarryover(firstMonth, categoryId(name), false);
+        await api.setBudgetCarryover(dataset.rolloverFrom, categoryId(name), true);
+      }
+    }
+  }
+}
+
+/** The categories that start rolling over at rolloverFrom: the budgeted ones. */
+export const rolloverFromCategories = (dataset: Dataset): string[] =>
+  [...new Set(dataset.budgets.map((b) => b.category))].filter(
+    (name) => !dataset.rolloverCategories.includes(name),
+  );

@@ -5,7 +5,7 @@ import { doctor } from './commands/doctor.ts';
 import { fireflyExport } from './commands/firefly-export.ts';
 import { guessCategories } from './commands/guess-categories.ts';
 import { importFiles } from './commands/import.ts';
-import { migrateBuild, migrateSuggest, migrateVerify } from './commands/migrate.ts';
+import { migrateBudgets, migrateBuild, migrateSuggest, migrateVerify } from './commands/migrate.ts';
 import { DEFAULT_MODEL } from './llm/copilot.ts';
 
 const program = new Command('actual-utils')
@@ -46,6 +46,13 @@ migrate
   .description('re-check a built budget against the dataset and Firefly')
   .option('--local <budgetId>', 'check a local rehearsal budget instead of the server one')
   .action(migrateVerify);
+migrate
+  .command('budgets')
+  .description(
+    're-apply the budget type, monthly budget amounts and rollover flags to a built budget',
+  )
+  .option('--local <budgetId>', 'use a local rehearsal budget instead of the server one')
+  .action(migrateBudgets);
 
 program
   .command('import')

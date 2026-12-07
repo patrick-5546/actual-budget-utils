@@ -52,7 +52,10 @@ is `migration/`; none of it may be committed.
 - `config/migration.json` drives the migration (accounts, category groups,
   the cutoff date, raw files). `categoryByPayee` splits a Firefly category
   into several by payee, e.g. Firefly's one Income into Salary, Interest &
-  Rewards and Other Income.
+  Rewards and Other Income. `budgetType` picks Actual's envelope or tracking
+  budgeting, and `rolloverFrom` the month from which the categories with a
+  budget carry their balance forward, so quiet months make room for annual
+  bills.
 
 ## Monthly workflow
 
@@ -103,10 +106,11 @@ is `migration/`; none of it may be committed.
 Put costs you front for someone else, such as a work trip the company
 reimburses, and the reimbursement itself in the **Reimbursable** category
 (group **Pass-through**). The trip then nets to zero instead of showing up as
-spending and income. That category rolls overspending over, so a
+spending and income. That category carries its balance forward, so a
 reimbursement you're still waiting for stays visible as a negative balance
-from month to month without coming out of To Budget. Exclude the
-Pass-through group in reports to see only your usual income and expenses.
+from month to month. Exclude the Pass-through group in reports (filter
+`Category group is not Pass-through`) to see only your usual income and
+expenses.
 
 Money you move to an account Actual doesn't track and back, such as a
 bank-bonus account or an account abroad, goes in **Untracked Accounts** in
@@ -165,7 +169,10 @@ and both builds finish with `migrate verify`'s checks: every account, month,
 category, transfer and budget amount against the dataset, and every account
 against Firefly. It also prints each account's balance on the cutoff, with
 the balance the raw bank files imply, to compare with your statements.
-`--server` only loads into a budget with no accounts yet.
+`--server` only loads into a budget with no accounts yet. `migrate budgets`
+re-applies the budget type, monthly amounts and rollover flags to a loaded
+budget, e.g. after changing `budgetType`, since Actual keeps each type's
+amounts separately.
 
 After the server build, import your past bank CSVs once, up to the cutoff
 (`node src/cli.ts import --until <cutoff> --dry-run <files>`, then without

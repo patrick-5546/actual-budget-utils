@@ -20,6 +20,7 @@ const config: MigrationConfig = {
   reviewWithdrawalCategories: ['Income'],
   offBudgetOutflowCategory: 'Investing',
   offBudgetInflowCategory: 'Other Income',
+  budgetType: 'envelope',
   rolloverCategories: [],
   rawFiles: [],
   venmoStatements: [],

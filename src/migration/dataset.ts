@@ -48,8 +48,11 @@ export interface Dataset {
   incomeCategories: string[];
   transactions: DatasetTransaction[];
   budgets: DatasetBudget[];
-  /** Categories whose overspending rolls over (see MigrationConfig). */
+  budgetType: MigrationConfig['budgetType'];
+  /** Categories whose balance rolls over (see MigrationConfig). */
   rolloverCategories: string[];
+  /** When the categories with budget amounts start rolling over, if ever. */
+  rolloverFrom: string | null;
   pairs: TransferPair[];
   /** Rows that need a reviewed decision (Firefly workarounds, uncategorized rows). */
   reviewRows: SourceRow[];
@@ -302,7 +305,9 @@ export function buildDataset(
     incomeCategories: config.incomeCategories,
     transactions,
     budgets,
+    budgetType: config.budgetType,
     rolloverCategories: config.rolloverCategories.map(category),
+    rolloverFrom: config.rolloverFrom ?? null,
     pairs,
     reviewRows,
     undecided,

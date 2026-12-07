@@ -1,7 +1,9 @@
 import * as api from '@actual-app/api';
+import { previousMonth } from '../util/dates.ts';
 import { formatCents } from '../util/money.ts';
 import type { MigrationConfig } from './config.ts';
 import type { Dataset } from './dataset.ts';
+import { rolloverFromCategories } from './load.ts';
 import type { Sources } from './sources.ts';
 
 interface Row {
@@ -115,16 +117,37 @@ export async function verifyBudget(
   }
   compareTotals('budget', budgetWant, budgetGot, fail);
 
-  const lastMonth = (await api.getBudgetMonths()).at(-1);
-  if (lastMonth && dataset.rolloverCategories.length > 0) {
-    const rollover = new Set(dataset.rolloverCategories);
-    for (const group of (await api.getBudgetMonth(lastMonth)).categoryGroups) {
+  const budgetType = (await api.getPreferences()).budgetType ?? 'envelope';
+  if (budgetType !== dataset.budgetType) {
+    fail(
+      `the budget uses ${budgetType} budgeting, config/migration.json says ${dataset.budgetType}`,
+    );
+  }
+
+  // Which categories roll over in a month, against what the config says.
+  const months = await api.getBudgetMonths();
+  const later = dataset.rolloverFrom ? rolloverFromCategories(dataset) : [];
+  const checkRollover = async (month: string | undefined, expected: (name: string) => boolean) => {
+    if (!month || !months.includes(month)) {
+      return;
+    }
+    for (const group of (await api.getBudgetMonth(month)).categoryGroups) {
       for (const category of group.categories ?? []) {
-        if (rollover.has(String(category.name)) && category.carryover !== true) {
-          fail(`${String(category.name)} doesn't roll overspending over in ${lastMonth}`);
+        const name = String(category.name);
+        if (!group.is_income && (category.carryover === true) !== expected(name)) {
+          fail(`${name} ${expected(name) ? "doesn't roll" : 'rolls'} its balance over in ${month}`);
         }
       }
     }
+  };
+  await checkRollover(
+    months.at(-1),
+    (name) => dataset.rolloverCategories.includes(name) || later.includes(name),
+  );
+  if (dataset.rolloverFrom) {
+    await checkRollover(previousMonth(dataset.rolloverFrom), (name) =>
+      dataset.rolloverCategories.includes(name),
+    );
   }
 
   console.log('Checking the budget against Firefly…');

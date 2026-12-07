@@ -35,6 +35,12 @@ export function monthOf(isoDate: string): string {
   return isoDate.slice(0, 7);
 }
 
+/** The `YYYY-MM` month before another. */
+export function previousMonth(month: string): string {
+  const [year = 0, number = 0] = month.split('-').map(Number);
+  return number === 1 ? `${year - 1}-12` : `${year}-${String(number - 1).padStart(2, '0')}`;
+}
+
 const DAY_MS = 86_400_000;
 
 /** Whole days between two ISO dates, in either order. */

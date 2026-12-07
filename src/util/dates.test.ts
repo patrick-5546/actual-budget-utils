@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseDate } from './dates.ts';
+import { parseDate, previousMonth } from './dates.ts';
 
 test('parseDate reads both export formats', () => {
   assert.equal(parseDate('2026-09-30', 'Y-m-d'), '2026-09-30');
@@ -12,4 +12,9 @@ test('parseDate refuses a changed format or an impossible date', () => {
   assert.throws(() => parseDate('9/3/2026', 'Y-m-d'), /doesn't match/);
   assert.throws(() => parseDate('2026-09-30', 'n/j/Y'), /doesn't match/);
   assert.throws(() => parseDate('2/30/2026', 'n/j/Y'), /calendar date/);
+});
+
+test('previousMonth crosses into the previous year', () => {
+  assert.equal(previousMonth('2026-10'), '2026-09');
+  assert.equal(previousMonth('2026-01'), '2025-12');
 });

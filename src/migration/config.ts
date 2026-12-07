@@ -56,11 +56,26 @@ const MigrationConfig = z.object({
   /** Category for money arriving from an off-budget account. */
   offBudgetInflowCategory: z.string().default('Income'),
   /**
-   * Categories whose overspending carries over month to month instead of
-   * coming out of To Budget, e.g. Reimbursable: costs you front for someone
-   * who pays you back show as a negative balance until the money arrives.
+   * Actual's budget type. `envelope` assigns every dollar to a category and
+   * carries what's left in one forward; `tracking` makes each month's budget
+   * a spending target, and only rolloverCategories carry a balance forward.
+   */
+  budgetType: z.enum(['envelope', 'tracking']).default('envelope'),
+  /**
+   * Categories whose balance, negative too, carries over month to month,
+   * e.g. Reimbursable: costs you front for someone who pays you back show as
+   * a negative balance until the money arrives.
    */
   rolloverCategories: z.array(z.string()).default([]),
+  /**
+   * The month (YYYY-MM) from which every category with budget amounts also
+   * carries its balance forward, so quiet months build up room for annual
+   * bills; before it, each month starts from zero, as in Firefly.
+   */
+  rolloverFrom: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/)
+    .optional(),
   /** Bank CSVs (relative to the repo) that backfill moves Firefly never had. */
   rawFiles: z.array(z.string()).default([]),
   /** Venmo statements (files or folders) whose notes describe the bank's Venmo rows. */

@@ -13,5 +13,8 @@
   },
   "categories": {
     "capitalone:9012": "Gifts"
+  },
+  "statementInterest": {
+    "PayPal Savings": "Other Income"
   }
 }

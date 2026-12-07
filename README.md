@@ -86,6 +86,12 @@ is `migration/`; none of it may be committed.
    transaction with the same amount within a week. `--since YYYY-MM-DD`
    ignores older rows, and `--until YYYY-MM-DD` newer ones.
 
+   Interest that only a statement shows, such as PayPal Savings', comes from
+   you: when an import touches an account listed under `statementInterest` in
+   `config/accounts.json`, it asks for each finished month's interest (blank
+   asks again next time, 0 records none) and adds it on the month's last day,
+   then prints the balance to compare with the statement.
+
 3. Let Copilot categorize what the rules left uncategorized, then review the
    guesses in Actual by searching `#ai-guess`; correcting one teaches Actual's
    payee rules. A foreign transaction fee instead gets the category of the

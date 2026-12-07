@@ -11,6 +11,7 @@ import {
   venmoBankNotes,
 } from '../banks/venmo.ts';
 import { loadAccountsConfig } from '../config.ts';
+import { addStatementInterest } from '../interest.ts';
 import { csvFilesIn } from '../migration/sources.ts';
 import { payeeMap, payeeName } from '../payees.ts';
 import { parseCsv } from '../util/csv.ts';
@@ -60,7 +61,7 @@ export async function importFiles(
   if (files.length === 0) {
     throw new Error('No CSV files to import');
   }
-  const { accounts, categories } = loadAccountsConfig();
+  const { accounts, categories, statementInterest } = loadAccountsConfig();
   const payees = payeeMap();
   const byAccount = new Map<string, Pending[]>();
   const skipped = new Map<string, number>();
@@ -170,7 +171,10 @@ export async function importFiles(
       (await api.getPayees()).flatMap((p) => (p.transfer_acct ? [[p.transfer_acct, p.id]] : [])),
     );
     const categoryIds = new Map((await api.getCategories()).map((c) => [c.name, c.id]));
-    for (const name of new Set(Object.values(categories))) {
+    for (const name of new Set([
+      ...Object.values(categories),
+      ...Object.values(statementInterest),
+    ])) {
       if (!categoryIds.has(name)) {
         throw new Error(`config/accounts.json names the category ${name}, which the budget lacks`);
       }
@@ -235,6 +239,23 @@ export async function importFiles(
           `${result.updated.length} matched existing transactions, ${unchanged} already imported` +
           (categorized > 0 ? `; ${categorized} categorized by config/accounts.json` : ''),
       );
+    }
+
+    // Accounts this import touches, including the other side of transfers.
+    const touched = new Set(
+      ordered.flatMap(([account, pending]) => [
+        account,
+        ...pending.flatMap((p) => (p.transferTo ? [p.transferTo] : [])),
+      ]),
+    );
+    for (const [account, category] of Object.entries(statementInterest)) {
+      if (touched.has(account)) {
+        await addStatementInterest(
+          { id: accountId(account), name: account },
+          categoryIds.get(category) as string,
+          { dryRun: Boolean(options.dryRun) },
+        );
+      }
     }
   });
   for (const [reason, n] of skipped) {

@@ -70,6 +70,11 @@ const AccountsConfig = z.object({
    * e.g. an authorized user's card whose charges are all gifts.
    */
   categories: z.record(z.string(), z.string().min(1)).default({}),
+  /**
+   * Accounts whose interest only their monthly statement shows (e.g. PayPal
+   * Savings), and the category for it.
+   */
+  statementInterest: z.record(z.string(), z.string().min(1)).default({}),
 });
 export type AccountsConfig = z.infer<typeof AccountsConfig>;
 

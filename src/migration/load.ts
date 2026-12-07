@@ -121,11 +121,11 @@ export async function loadDataset(
     await api.closeAccount(accountId(account.name));
   }
 
-  await api.batchBudgetUpdates(async () => {
-    for (const budget of dataset.budgets) {
-      await api.setBudgetAmount(budget.month, categoryId(budget.category), budget.amount);
-    }
-  });
+  // One at a time: on a synced budget, batchBudgetUpdates returns before its
+  // changes are applied, and the first real load lost a month of them.
+  for (const budget of dataset.budgets) {
+    await api.setBudgetAmount(budget.month, categoryId(budget.category), budget.amount);
+  }
   log(`set ${dataset.budgets.length} monthly budget amounts`);
 
   const [firstMonth] = await api.getBudgetMonths();

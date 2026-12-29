@@ -59,8 +59,9 @@ is `migration/`; none of it may be committed.
 
 ## Monthly workflow
 
-1. Download each bank's CSV into one folder. Don't open and re-save them in
-   Excel; it changes the date format and the importer refuses the file.
+1. Download each bank's CSV into one folder, from a week before your last
+   import through today. Don't open and re-save the files in Excel; it changes
+   the date format and the importer refuses the file.
    - PayPal: **Activity → Download**, with **Transaction type: Balance
      affecting**. The other reports include authorizations that move no money.
    - Wealthfront: the cash account's activity; its `Transfer` rows to
@@ -71,20 +72,22 @@ is `migration/`; none of it may be committed.
      the payment of the same amount, so include last month's statement when
      a payment from its last days was cashed out this month.
 
-2. Preview, then import. Card files are imported before cash accounts, so a
-   card payment rule creates the transfer that the cash account's file then
-   matches:
+2. Preview, then import, with `--since` a week before your last import:
 
    ```sh
-   node src/cli.ts import ~/Downloads/statements --dry-run
-   node src/cli.ts import ~/Downloads/statements
+   node src/cli.ts import ~/Downloads/statements --since 2026-12-21 --dry-run
+   node src/cli.ts import ~/Downloads/statements --since 2026-12-21
    ```
+
+   `--since` goes by transaction date, not posted date, so the week of overlap
+   picks up purchases that posted after the last import. Card files are
+   imported before cash accounts, so a card payment rule creates the transfer
+   that the cash account's file then matches.
 
    Re-importing a file adds nothing: each row gets a stable import id (the
    bank's own, or one derived from its date, amount, description and position
    among identical rows). Without one, Actual matches a row to an existing
-   transaction with the same amount within a week. `--since YYYY-MM-DD`
-   ignores older rows, and `--until YYYY-MM-DD` newer ones.
+   transaction with the same amount within a week.
 
    Interest that only a statement shows, such as PayPal Savings', comes from
    you: when an import touches an account listed under `statementInterest` in
@@ -105,7 +108,8 @@ is `migration/`; none of it may be committed.
    ```
 
 4. In Actual, **Reconcile** each account against its statement balance, then
-   budget the month.
+   budget the month. Wait about a week after a month ends to call it final;
+   late purchases may not have posted yet.
 
 ### Money you get back
 

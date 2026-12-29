@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { fireflyEnv } from '../config.ts';
 import { FireflyClient } from '../firefly/client.ts';
 import { type FireflySnapshot, SNAPSHOT_PATH, writeSnapshot } from '../firefly/snapshot.ts';
+import { countLines, facts, print } from '../util/output.ts';
 
 const RawAccount = z.object({
   id: z.string(),
@@ -174,9 +175,15 @@ export async function fireflyExport(): Promise<void> {
   for (const split of splits) {
     byType.set(split.type, (byType.get(split.type) ?? 0) + 1);
   }
-  console.log(
-    `Wrote ${SNAPSHOT_PATH}: Firefly III ${about.data.version}, ${accounts.length} accounts, ` +
-      `${splits.length} splits (${[...byType].map(([t, n]) => `${n} ${t}`).join(', ')}), ` +
-      `${categories.length} categories, ${budgets.length} budgets, ${rules.length} rules`,
+  print(
+    `Wrote ${SNAPSHOT_PATH}`,
+    facts([
+      ['Firefly III', about.data.version],
+      ['Accounts', String(accounts.length)],
+      ['Splits', countLines(byType)],
+      ['Categories', String(categories.length)],
+      ['Budgets', String(budgets.length)],
+      ['Rules', String(rules.length)],
+    ]),
   );
 }

@@ -1,6 +1,7 @@
 import * as api from '@actual-app/api';
 import { type Target, withBudget } from '../actual/client.ts';
 import { formatCents } from '../util/money.ts';
+import { type Cell, type Column, print, styled, table } from '../util/output.ts';
 
 /**
  * For one calendar year: each expense category's budgeted and spent totals and
@@ -35,37 +36,45 @@ export async function yearSummary(year: string, options: { local?: string }): Pr
         }
       }
     }
-    console.log(`${year} (${months[0]} to ${months.at(-1)})`);
-    console.log(
-      `${'category'.padEnd(30)} ${'budgeted'.padStart(12)} ${'spent'.padStart(12)} ${'+/-'.padStart(12)}`,
-    );
+    const amount = (title: string): Column => ({ title, align: 'right' });
+    const difference = (cents: number): Cell =>
+      cents < 0 ? styled(formatCents(cents), 'red') : formatCents(cents);
     let budgeted = 0;
     let spent = 0;
-    const unbudgeted: string[] = [];
     let unbudgetedSpent = 0;
+    const rows: Cell[][] = [];
+    const unbudgeted: Cell[][] = [];
     for (const [name, entry] of totals) {
       if (entry.budgeted === 0) {
         if (entry.spent !== 0) {
-          unbudgeted.push(`${name} ${formatCents(-entry.spent)}`);
+          unbudgeted.push([name, formatCents(-entry.spent)]);
           unbudgetedSpent += entry.spent;
         }
         continue;
       }
       budgeted += entry.budgeted;
       spent += entry.spent;
-      console.log(
-        `${name.padEnd(30)} ${formatCents(entry.budgeted).padStart(12)} ` +
-          `${formatCents(-entry.spent).padStart(12)} ${formatCents(entry.budgeted + entry.spent).padStart(12)}`,
-      );
+      rows.push([
+        name,
+        formatCents(entry.budgeted),
+        formatCents(-entry.spent),
+        difference(entry.budgeted + entry.spent),
+      ]);
     }
-    console.log(
-      `${'total'.padEnd(30)} ${formatCents(budgeted).padStart(12)} ${formatCents(-spent).padStart(12)} ` +
-        `${formatCents(budgeted + spent).padStart(12)}`,
+    print(
+      `${year} (${months[0]} to ${months.at(-1)})`,
+      table([{ title: 'Category' }, amount('Budgeted'), amount('Spent'), amount('+/-')], rows, [
+        'Total',
+        formatCents(budgeted),
+        formatCents(-spent),
+        difference(budgeted + spent),
+      ]),
+      unbudgeted.length > 0
+        ? table([{ title: 'Without a budget' }, amount('Spent')], unbudgeted, [
+            'Total',
+            formatCents(-unbudgetedSpent),
+          ])
+        : '',
     );
-    if (unbudgeted.length > 0) {
-      console.log(
-        `\nSpent without a budget: ${formatCents(-unbudgetedSpent)} (${unbudgeted.join(', ')})`,
-      );
-    }
   });
 }

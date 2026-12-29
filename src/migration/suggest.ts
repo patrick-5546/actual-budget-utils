@@ -11,6 +11,7 @@ import {
 } from '../payees.ts';
 import { daysBetween } from '../util/dates.ts';
 import { formatCents, parseCents } from '../util/money.ts';
+import { countLines, facts, print } from '../util/output.ts';
 import { payeeReview, transferCheck } from './checks.ts';
 import { loadMigrationConfig, type MigrationAccount, type MigrationConfig } from './config.ts';
 import {
@@ -111,9 +112,12 @@ function writeTransferReviewFile(
     .filter((row) => overrides.unlinked.has(`${row.out_id}|${row.in_id}`))
     .map((row) => ({ ...row, check: '' }));
   writeTransferReview([...rows, ...unlinked]);
-  console.log(
-    `${TRANSFERS_REVIEW_PATH}: ${pairs.length} linked pairs ` +
-      `(${rows.filter((r) => r.check).length} to check), ${unlinked.length} unlinked`,
+  print(
+    TRANSFERS_REVIEW_PATH,
+    facts([
+      ['Linked pairs', `${pairs.length}, ${rows.filter((r) => r.check).length} to check`],
+      ['Unlinked', String(unlinked.length)],
+    ]),
   );
 }
 
@@ -181,9 +185,13 @@ async function writePayeeReview(
     (a, b) => rank(a) - rank(b) || Number(b.count) - Number(a.count) || a.key.localeCompare(b.key),
   );
   writePayees(rows);
-  console.log(
-    `${PAYEES_PATH}: ${rows.length} payee keys, ${rows.filter((r) => rank(r) === 0).length} to ` +
-      `check, ${rows.filter((r) => !r.payee.trim()).length} unnamed`,
+  print(
+    PAYEES_PATH,
+    facts([
+      ['Payee keys', String(rows.length)],
+      ['To check', String(rows.filter((r) => rank(r) === 0).length)],
+      ['Unnamed', String(rows.filter((r) => !r.payee.trim()).length)],
+    ]),
   );
 }
 
@@ -302,9 +310,13 @@ async function writeCategoryReviewFile(
   );
   writeCategoryReview(rows);
   const count = (state: string) => rows.filter((row) => row.review === state).length;
-  console.log(
-    `${CATEGORIES_REVIEW_PATH}: ${rows.length} rows, ${count('decide')} to decide, ` +
-      `${count('check')} suggestions to check`,
+  print(
+    CATEGORIES_REVIEW_PATH,
+    facts([
+      ['Rows', String(rows.length)],
+      ['To decide', String(count('decide'))],
+      ['To check', `${count('check')} suggestions`],
+    ]),
   );
   return rows;
 }
@@ -386,38 +398,34 @@ function categoryPrompt(
 }
 
 export function printSourceReport(sources: Sources): void {
-  console.log(
-    `Sources: ${sources.firefly.length} Firefly rows, ${sources.raw.length} rows from raw files, ` +
-      `${sources.superseded.length} Firefly rows replaced by raw rows`,
+  const { venmo } = sources;
+  const listed = (row: { date: string; amount: number }, text: string): string =>
+    `${row.date} ${money(row.amount).padStart(10)} ${text}`;
+  print(
+    'Sources',
+    facts([
+      [
+        'Firefly',
+        `${sources.firefly.length} rows, ${sources.superseded.length} replaced by raw rows`,
+      ],
+      ['Raw files', `${sources.raw.length} rows`],
+      ['Left out', countLines(sources.skipped)],
+      [
+        'Venmo notes',
+        venmo.statements > 0
+          ? `${venmo.notes - venmo.unmatched.length} of ${venmo.notes} copied onto bank rows, ` +
+            `from ${venmo.statements} statement(s)`
+          : [],
+      ],
+      ['No bank row', venmo.unmatched.map((note) => listed(note, note.note))],
+    ]),
+    ...sources.rawChecks.flatMap((check) => [
+      `${check.file} against Firefly's ${check.account}`,
+      facts([
+        ['Compared', `${check.compared} rows`],
+        ['File only', check.onlyInFile.map((row) => listed(row, row.description))],
+        ['Firefly only', check.onlyInFirefly.map((row) => listed(row, row.description))],
+      ]),
+    ]),
   );
-  for (const [reason, count] of sources.skipped) {
-    console.log(`  skipped ${count}: ${reason}`);
-  }
-  if (sources.venmo.statements > 0) {
-    console.log(
-      `Venmo: ${sources.venmo.notes - sources.venmo.unmatched.length} of ${sources.venmo.notes} ` +
-        `notes from ${sources.venmo.statements} statement(s) copied onto bank rows`,
-    );
-    for (const note of sources.venmo.unmatched) {
-      console.log(
-        `  no bank row for: ${note.date} ${money(note.amount).padStart(10)} ${note.note}`,
-      );
-    }
-  }
-  for (const check of sources.rawChecks) {
-    console.log(
-      `Raw file ${check.file} vs Firefly ${check.account}: ${check.compared} rows compared, ` +
-        `${check.onlyInFile.length} only in the file, ${check.onlyInFirefly.length} only in Firefly`,
-    );
-    for (const row of check.onlyInFile) {
-      console.log(
-        `  only in file:    ${row.date} ${money(row.amount).padStart(10)} ${row.description}`,
-      );
-    }
-    for (const row of check.onlyInFirefly) {
-      console.log(
-        `  only in Firefly: ${row.date} ${money(row.amount).padStart(10)} ${row.description}`,
-      );
-    }
-  }
 }

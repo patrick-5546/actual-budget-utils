@@ -12,6 +12,7 @@ import { collectSources } from '../migration/sources.ts';
 import { printSourceReport, writeReviewFiles } from '../migration/suggest.ts';
 import { verifyBudget } from '../migration/verify.ts';
 import { payeeMap } from '../payees.ts';
+import { facts, print } from '../util/output.ts';
 
 export async function migrateSuggest(options: {
   model: string;
@@ -36,15 +37,20 @@ function prepare() {
     payees: payeeMap(),
   });
   const { rules, notes } = buildRules(snapshot, config, dataset);
-  console.log(
-    `Dataset: ${dataset.transactions.length} transactions in ${dataset.accounts.length} accounts, ` +
-      `${dataset.pairs.length} transfer pairs from Firefly, ${dataset.budgets.length} budget amounts, ` +
-      `${rules.length} rules; ${dataset.reviewRows.length} reviewed rows, ` +
-      `${dataset.undecided.length} undecided`,
+  print(
+    'Dataset',
+    facts([
+      [
+        'Transactions',
+        `${dataset.transactions.length} in ${dataset.accounts.length} accounts, ` +
+          `${dataset.pairs.length} transfer pairs from Firefly`,
+      ],
+      ['Budget amounts', String(dataset.budgets.length)],
+      ['Rules', String(rules.length)],
+      ['Reviewed rows', `${dataset.reviewRows.length}, ${dataset.undecided.length} undecided`],
+      ['Notes', notes],
+    ]),
   );
-  for (const note of notes) {
-    console.log(`  note: ${note}`);
-  }
   return { config, sources, dataset, rules };
 }
 
@@ -65,11 +71,11 @@ export async function migrateBuild(options: {
     const name = options.name ?? `Migration rehearsal ${new Date().toISOString().slice(0, 16)}`;
     await initLocal();
     try {
-      console.log(`Building the local budget "${name}"…`);
+      print(`Building the local budget "${name}"…`);
       await api.runImport(name, () => loadDataset(dataset, rules, log));
       const ok = await verifyBudget(dataset, sources, config);
       const id = (await api.getBudgets()).find((b) => b.name === name)?.id;
-      console.log(`\nLocal budget id: ${id} (re-check with: migrate verify --local ${id})`);
+      print(`Local budget id: ${id} (re-check with: migrate verify --local ${id})`);
       process.exitCode = ok ? 0 : 1;
     } finally {
       await api.shutdown();
@@ -91,7 +97,7 @@ export async function migrateBuild(options: {
         'The budget already has accounts; the migration only loads into an empty budget',
       );
     }
-    console.log('Loading into the server budget…');
+    print('Loading into the server budget…');
     await loadDataset(dataset, rules, log);
     const ok = await verifyBudget(dataset, sources, config);
     process.exitCode = ok ? 0 : 1;

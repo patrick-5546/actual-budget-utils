@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline/promises';
 import * as api from '@actual-app/api';
 import { monthEnd, nextMonth } from './util/dates.ts';
 import { formatCents, parseCents } from './util/money.ts';
+import { facts, print } from './util/output.ts';
 
 /** The months from `first` up to, not including, `current` that have no interest recorded. */
 export function monthsWithoutInterest(
@@ -45,12 +46,10 @@ export async function addStatementInterest(
     return;
   }
   if (options.dryRun || !process.stdin.isTTY) {
-    console.log(
-      `  ${account.name}: no interest yet for ${missing.join(', ')}; ` +
-        'import in a terminal to enter it from the statements',
-    );
+    console.log(facts([['Interest due', `${account.name}: ${missing.join(', ')}`]]));
     return;
   }
+  print('Enter the interest from each statement:');
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
     for (const month of missing) {
@@ -89,7 +88,7 @@ export async function addStatementInterest(
         (sum, t) => sum + t.amount,
         0,
       );
-      console.log(`  ${account.name} on ${date}: ${formatCents(balance)}, as on the statement?`);
+      console.log(`    balance on ${date}: ${formatCents(balance)}, as on the statement?`);
     }
   } finally {
     prompt.close();

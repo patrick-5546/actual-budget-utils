@@ -15,6 +15,7 @@ import { addStatementInterest } from '../interest.ts';
 import { csvFilesIn } from '../migration/sources.ts';
 import { payeeMap, payeeName } from '../payees.ts';
 import { parseCsv } from '../util/csv.ts';
+import { type Cell, countCell, countLines, facts, print, table } from '../util/output.ts';
 
 type NewTransaction = Parameters<typeof api.importTransactions>[1][number];
 
@@ -133,6 +134,7 @@ export async function importFiles(
     );
   }
 
+  let venmoCopied: string | string[] = [];
   const venmoNotes = venmoBankNotes(venmoRows);
   if (venmoNotes.length > 0) {
     const all = [...byAccount.values()].flat();
@@ -146,10 +148,7 @@ export async function importFiles(
     targets.forEach((target, i) => {
       (all[i] as Pending).notes = target.notes;
     });
-    console.log(
-      `Venmo: copied ${venmoNotes.length - unmatched.length} of ${venmoNotes.length} notes ` +
-        'onto bank rows in this import',
-    );
+    venmoCopied = `${venmoNotes.length - unmatched.length} of ${venmoNotes.length} copied onto bank rows`;
   }
 
   const order = (pending: Pending[]) => Math.min(...pending.map((p) => BANK_ORDER.indexOf(p.bank)));
@@ -179,7 +178,30 @@ export async function importFiles(
         throw new Error(`config/accounts.json names the category ${name}, which the budget lacks`);
       }
     }
-    console.log(options.dryRun ? 'Dry run: nothing will change.' : 'Importing…');
+    print(options.dryRun ? 'Dry run: nothing will change.' : 'Importing…');
+    const totals = { added: 0, matched: 0, unchanged: 0, categorized: 0 };
+    const results: Cell[][] = [];
+    const showResults = () =>
+      print(
+        table(
+          [
+            { title: 'Account' },
+            { title: 'New', align: 'right' },
+            { title: 'Matched', align: 'right' },
+            { title: 'Already in', align: 'right' },
+          ],
+          results,
+          ['Total', String(totals.added), String(totals.matched), String(totals.unchanged)],
+        ),
+        facts([
+          [
+            'Categorized',
+            totals.categorized > 0 ? `${totals.categorized} by config/accounts.json` : [],
+          ],
+          ['Venmo notes', venmoCopied],
+          ['Left out', countLines(skipped)],
+        ]),
+      );
     for (const [account, pending] of ordered) {
       const id = accountId(account);
       const transactions: NewTransaction[] = pending.map(
@@ -202,6 +224,7 @@ export async function importFiles(
         payeeNameNormalization: 'original',
       });
       if (result.errors?.length) {
+        showResults();
         throw new Error(`${account}: ${JSON.stringify(result.errors)}`);
       }
       let categorized = 0;
@@ -234,12 +257,18 @@ export async function importFiles(
         }
       }
       const unchanged = pending.length - result.added.length - result.updated.length;
-      console.log(
-        `  ${account}: ${pending.length} rows, ${result.added.length} new, ` +
-          `${result.updated.length} matched existing transactions, ${unchanged} already imported` +
-          (categorized > 0 ? `; ${categorized} categorized by config/accounts.json` : ''),
-      );
+      results.push([
+        account,
+        countCell(result.added.length),
+        countCell(result.updated.length),
+        countCell(unchanged),
+      ]);
+      totals.added += result.added.length;
+      totals.matched += result.updated.length;
+      totals.unchanged += unchanged;
+      totals.categorized += categorized;
     }
+    showResults();
 
     // Accounts this import touches, including the other side of transfers.
     const touched = new Set(
@@ -258,7 +287,4 @@ export async function importFiles(
       }
     }
   });
-  for (const [reason, n] of skipped) {
-    console.log(`  skipped ${n}: ${reason}`);
-  }
 }

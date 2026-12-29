@@ -4,6 +4,7 @@ import { loadCategoryHints } from '../config.ts';
 import { type Llm, withLlm } from '../llm/copilot.ts';
 import { feePurchase, isForeignFee, refundPurchase } from '../purchases.ts';
 import { formatCents } from '../util/money.ts';
+import { countLines, facts, print, styled, table } from '../util/output.ts';
 
 const BATCH = 40;
 export const GUESS_TAG = '#ai-guess';
@@ -86,9 +87,11 @@ export async function guessCategories(options: {
 }): Promise<void> {
   if (options.listModels) {
     await withLlm(options.model, async (llm) => {
+      const models: string[][] = [];
       for (const model of await llm.listModels()) {
-        console.log(`${model.id.padEnd(28)} ${model.name}`);
+        models.push([model.id, model.name]);
       }
+      print(table([{ title: 'Model' }, { title: 'Name' }], models));
     });
     return;
   }
@@ -149,8 +152,7 @@ export async function guessCategories(options: {
             ),
           )
         : new Map<string, string>();
-    let set = 0;
-    for (const row of candidates) {
+    const decided = candidates.map((row) => {
       const match = purchases.get(row.id);
       const purchase = match?.purchase;
       const category = purchase
@@ -158,28 +160,54 @@ export async function guessCategories(options: {
         : guesses.get(row.id);
       // Only a fee whose purchase has a category is certain enough to skip review.
       const tagged = !(match?.fee && purchase?.category);
-      console.log(
-        `${row.date} ${row.account.slice(0, 24).padEnd(24)} ${formatCents(row.amount).padStart(10)} ` +
-          `${row.payee.slice(0, 30).padEnd(30)} → ${category ?? '(no guess)'}` +
-          (purchase
-            ? ` (${match.fee ? 'fee on' : 'refund of'} ${purchase.date} ${purchase.payee})`
-            : ''),
-      );
-      if (!category) {
-        continue;
-      }
-      set += 1;
-      if (!options.dryRun) {
-        const notes =
-          !tagged || row.notes.includes(GUESS_TAG) ? row.notes : `${row.notes} ${GUESS_TAG}`.trim();
-        await api.updateTransaction(row.id, { category: categoryId.get(category), notes });
+      const why = purchase
+        ? `${match.fee ? 'fee on' : 'refund of'} ${purchase.date} ${purchase.payee}`
+        : '';
+      return { row, category, tagged, why };
+    });
+    if (!options.dryRun) {
+      for (const { row, category, tagged } of decided) {
+        if (category) {
+          const notes =
+            !tagged || row.notes.includes(GUESS_TAG)
+              ? row.notes
+              : `${row.notes} ${GUESS_TAG}`.trim();
+          await api.updateTransaction(row.id, { category: categoryId.get(category), notes });
+        }
       }
     }
-    console.log(
-      `${set} of ${candidates.length} uncategorized transactions categorized` +
-        (options.dryRun
-          ? ' (dry run: nothing changed)'
-          : `; review them in Actual by searching ${GUESS_TAG}`),
+    const perCategory = new Map<string, number>();
+    for (const { category } of decided) {
+      if (category) {
+        perCategory.set(category, (perCategory.get(category) ?? 0) + 1);
+      }
+    }
+    const set = decided.filter((d) => d.category).length;
+    print(
+      options.dryRun ? 'Dry run: nothing will change.' : '',
+      table(
+        [
+          { title: 'Date' },
+          { title: 'Account' },
+          { title: 'Amount', align: 'right' },
+          { title: 'Payee', max: 40 },
+          { title: 'Category' },
+          { title: 'Why' },
+        ],
+        decided.map(({ row, category, why }) => [
+          row.date,
+          row.account,
+          formatCents(row.amount),
+          row.payee,
+          category ?? styled('no guess', 'yellow'),
+          styled(why, 'dim'),
+        ]),
+      ),
+      facts([
+        ['Categorized', `${set} of ${candidates.length}`],
+        ['By category', countLines([...perCategory].sort(([, a], [, b]) => b - a))],
+        ['Review', options.dryRun || set === 0 ? [] : `search ${GUESS_TAG} in Actual`],
+      ]),
     );
   });
 }

@@ -1,6 +1,8 @@
+import { styleText } from 'node:util';
 import * as api from '@actual-app/api';
 import { previousMonth } from '../util/dates.ts';
 import { formatCents } from '../util/money.ts';
+import { facts, print, table } from '../util/output.ts';
 import type { MigrationConfig } from './config.ts';
 import type { Dataset } from './dataset.ts';
 import { rolloverFromCategories } from './load.ts';
@@ -47,7 +49,7 @@ export async function verifyBudget(
   const fail = (message: string) => {
     problems += 1;
     if (problems <= 50) {
-      console.log(`  ✗ ${message}`);
+      console.log(`  ${styleText('red', '✗')} ${message}`);
     }
   };
 
@@ -72,7 +74,7 @@ export async function verifyBudget(
     }
   }
 
-  console.log('Checking the budget against the migration dataset…');
+  print('Checking the budget against the migration dataset…');
   const expected = dataset.transactions.flatMap((t) =>
     t.splits ? t.splits.map((part) => ({ ...t, ...part })) : [t],
   );
@@ -150,7 +152,7 @@ export async function verifyBudget(
     );
   }
 
-  console.log('Checking the budget against Firefly…');
+  print('Checking the budget against Firefly…');
   const fireflyTotal = new Map<string, number>();
   for (const r of [...sources.firefly, ...sources.superseded]) {
     add(fireflyTotal, r.account, r.amount);
@@ -177,37 +179,41 @@ export async function verifyBudget(
   }
 
   const fileBalances = new Map(sources.rawChecks.map((c) => [c.account, c.fileBalance]));
-  console.log(`\nBalances on ${config.cutoff} (compare with your statements):`);
-  console.log(
-    `  ${'account'.padEnd(42)} ${'Actual'.padStart(12)} ${'Firefly'.padStart(12)} ${'bank file'.padStart(12)}`,
+  const optional = (cents: number | undefined): string =>
+    cents === undefined ? '' : formatCents(cents);
+  print(
+    `Balances on ${config.cutoff} (compare with your statements)`,
+    table(
+      [
+        { title: 'Account' },
+        { title: 'Actual', align: 'right' },
+        { title: 'Firefly', align: 'right' },
+        { title: 'Bank file', align: 'right' },
+      ],
+      config.accounts.map((account) => [
+        account.name + (accountName.size > 0 && account.closed ? ' (closed)' : ''),
+        formatCents(balance.get(account.name) ?? 0),
+        optional(fireflyTotal.get(account.name)),
+        optional(fileBalances.get(account.name)),
+      ]),
+    ),
   );
-  for (const account of config.accounts) {
-    const firefly = fireflyTotal.get(account.name);
-    const file = fileBalances.get(account.name);
-    console.log(
-      `  ${account.name.padEnd(42)} ${formatCents(balance.get(account.name) ?? 0).padStart(12)} ` +
-        `${(firefly === undefined ? '' : formatCents(firefly)).padStart(12)} ` +
-        `${(file === undefined ? '' : formatCents(file)).padStart(12)}` +
-        (accountName.size > 0 && account.closed ? '  (closed)' : ''),
-    );
-  }
 
   const onBudget = new Set(config.accounts.filter((a) => !a.offBudget).map((a) => a.name));
   const uncategorized = rows.filter(
     (r) => !r.category && !r.transferId && onBudget.has(r.account),
   ).length;
-  console.log(
-    `\n${rows.length} transactions (${transfers / 2} transfers), ${dataset.budgets.length} budget ` +
-      `amounts, ${uncategorized} on-budget transactions without a category, ` +
-      `${dataset.undecided.length} review rows without a decision` +
-      (dataset.addedCategories.length > 0
-        ? `, categories added from the review: ${dataset.addedCategories.join(', ')}`
-        : ''),
+  print(
+    facts([
+      ['Transactions', `${rows.length} (${transfers / 2} transfers)`],
+      ['Uncategorized', `${uncategorized} on-budget`],
+      ['Budget amounts', String(dataset.budgets.length)],
+      ['Undecided', `${dataset.undecided.length} review rows`],
+      ['Added', dataset.addedCategories.map((name) => `category ${name}`)],
+    ]),
+    problems === 0
+      ? styleText('green', '✓ Every check passed')
+      : styleText('red', `✗ ${problems} problem(s)`),
   );
-  if (problems === 0) {
-    console.log('✓ Every check passed');
-  } else {
-    console.log(`✗ ${problems} problem(s)`);
-  }
   return problems === 0;
 }

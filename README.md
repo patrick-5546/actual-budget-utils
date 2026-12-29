@@ -201,7 +201,8 @@ matching, so they would come in twice.
 - `@github/copilot` is pinned to the CLI version `@github/copilot-sdk`
   expects (`node_modules/@github/copilot-sdk/dist/cliVersion.js`); bump them
   together.
-- Dependabot proposes the other updates after a week.
+- Dependabot proposes the other npm and GitHub Actions updates after a week.
+- Update the tools in `mise.toml` with `mise upgrade`, then commit `mise.lock`.
 
 ## Development
 

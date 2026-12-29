@@ -5,7 +5,7 @@ import { type Llm, withLlm } from '../llm/copilot.ts';
 import { feePurchase, isForeignFee, refundPurchase } from '../purchases.ts';
 import { inBatches } from '../util/batches.ts';
 import { formatCents } from '../util/money.ts';
-import { countLines, facts, print, styled, table } from '../util/output.ts';
+import { facts, print, styled, table } from '../util/output.ts';
 
 const BATCH = 40;
 const PARALLEL_BATCHES = 4;
@@ -178,12 +178,6 @@ export async function guessCategories(options: {
         }
       }
     }
-    const perCategory = new Map<string, number>();
-    for (const { category } of decided) {
-      if (category) {
-        perCategory.set(category, (perCategory.get(category) ?? 0) + 1);
-      }
-    }
     const set = decided.filter((d) => d.category).length;
     print(
       options.dryRun ? 'Dry run: nothing will change.' : '',
@@ -207,7 +201,6 @@ export async function guessCategories(options: {
       ),
       facts([
         ['Categorized', `${set} of ${candidates.length}`],
-        ['By category', countLines([...perCategory].sort(([, a], [, b]) => b - a))],
         ['Review', options.dryRun || set === 0 ? [] : `search ${GUESS_TAG} in Actual`],
       ]),
     );

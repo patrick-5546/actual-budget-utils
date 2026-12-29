@@ -92,7 +92,11 @@ export class Llm {
     }
   }
 
-  usageSummary(): string {
+  /** The tokens and cost so far, or nothing if no question was answered. */
+  usageSummary(): string | undefined {
+    if (this.#inputTokens === 0) {
+      return undefined;
+    }
     const credits = this.#nanoAiu / NANO_AIU_PER_AI_CREDIT;
     const cost = this.#costKnown
       ? `${credits.toFixed(4)} AI credits ($${(credits * USD_PER_AI_CREDIT).toFixed(4)})`
@@ -114,7 +118,10 @@ export async function withLlm<T>(model: string, fn: (llm: Llm) => Promise<T>): P
   try {
     return await fn(llm);
   } finally {
-    console.error(llm.usageSummary());
+    const usage = llm.usageSummary();
+    if (usage) {
+      console.error(usage);
+    }
     await llm.stop();
   }
 }

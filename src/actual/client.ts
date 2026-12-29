@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import * as api from '@actual-app/api';
 import { actualEnv, CACHE_DIR } from '../config.ts';
+import { postponeUpload } from './upload.ts';
 
 /** Where the server budget and the local migration rehearsals are cached. */
 export const SERVER_CACHE_DIR = join(CACHE_DIR, 'server');
@@ -53,10 +54,11 @@ export async function initLocal(): Promise<void> {
 export async function withBudget<T>(target: Target, fn: () => Promise<T>): Promise<T> {
   if (target.kind === 'server') {
     const env = actualEnv();
+    postponeUpload(privateDir(SERVER_CACHE_DIR));
     await api.init({
       serverURL: env.ACTUAL_SERVER_URL,
       sessionToken: env.ACTUAL_API,
-      dataDir: privateDir(SERVER_CACHE_DIR),
+      dataDir: SERVER_CACHE_DIR,
       verbose: false,
     });
   } else {

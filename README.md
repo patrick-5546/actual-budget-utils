@@ -107,6 +107,9 @@ is `migration/`; none of it may be committed.
    node src/cli.ts guess-categories
    ```
 
+   Once they're reviewed, select them in Actual and clear the tag from their
+   notes with **Find and Replace**, so the search only finds new guesses.
+
 4. In Actual, **Reconcile** each account against its statement balance, then
    budget the month. Wait about a week after a month ends to call it final;
    late purchases may not have posted yet.

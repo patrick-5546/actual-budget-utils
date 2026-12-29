@@ -29,7 +29,12 @@ const width = (text: string): number => [...text].length;
 export const styled = (text: string, style: Style): Styled => ({ text, style });
 
 /** A count for a table cell; zero is a dim dash, so the other numbers stand out. */
-export const countCell = (n: number): Cell => (n === 0 ? styled('–', 'dim') : String(n));
+export const countCell = (n: number, style?: Style): Cell => {
+  if (n === 0) {
+    return styled('–', 'dim');
+  }
+  return style ? styled(String(n), style) : String(n);
+};
 
 function cut(text: string, max = Number.POSITIVE_INFINITY): string {
   return width(text) > max ? `${[...text].slice(0, max - 1).join('')}…` : text;

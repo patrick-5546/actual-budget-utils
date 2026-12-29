@@ -9,7 +9,7 @@ test('table aligns columns, dashes zeros and rules off the total', () => {
   const text = table(
     [{ title: 'Account' }, { title: 'New', align: 'right' }],
     [
-      ['Checking', countCell(12)],
+      ['Checking', countCell(12, 'bold')],
       ['Café', countCell(0)],
     ],
     ['Total', '12'],

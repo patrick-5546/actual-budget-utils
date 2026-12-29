@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { styleText } from 'node:util';
 import { Command } from 'commander';
 import { yearSummary } from './commands/budget.ts';
 import { doctor } from './commands/doctor.ts';
@@ -86,6 +87,7 @@ program
 try {
   await program.parseAsync();
 } catch (error) {
-  console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
+  const label = styleText('red', 'error:', { stream: process.stderr });
+  console.error(`${label} ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
 }

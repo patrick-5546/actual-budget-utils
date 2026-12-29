@@ -259,7 +259,7 @@ export async function importFiles(
       const unchanged = pending.length - result.added.length - result.updated.length;
       results.push([
         account,
-        countCell(result.added.length),
+        countCell(result.added.length, 'bold'),
         countCell(result.updated.length),
         countCell(unchanged),
       ]);

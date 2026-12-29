@@ -3,10 +3,12 @@ import { type Target, withBudget } from '../actual/client.ts';
 import { loadCategoryHints } from '../config.ts';
 import { type Llm, withLlm } from '../llm/copilot.ts';
 import { feePurchase, isForeignFee, refundPurchase } from '../purchases.ts';
+import { inBatches } from '../util/batches.ts';
 import { formatCents } from '../util/money.ts';
 import { countLines, facts, print, styled, table } from '../util/output.ts';
 
 const BATCH = 40;
+const PARALLEL_BATCHES = 4;
 export const GUESS_TAG = '#ai-guess';
 
 interface Candidate {
@@ -53,11 +55,9 @@ async function guess(
 ): Promise<Map<string, string>> {
   const allowed = new Set(categories);
   const guesses = new Map<string, string>();
-  for (let i = 0; i < rows.length; i += BATCH) {
-    const batch = rows.slice(i, i + BATCH);
-    console.error(
-      `Asking Copilot about transactions ${i + 1}-${i + batch.length} of ${rows.length}…`,
-    );
+  console.error(`Asking Copilot about ${rows.length} transactions…`);
+  let done = 0;
+  await inBatches(rows, { size: BATCH, parallel: PARALLEL_BATCHES }, async (batch) => {
     const answer = await llm.askJson(prompt(batch, categories));
     for (const row of batch) {
       const choice = answer[row.id]?.trim() ?? '';
@@ -67,7 +67,9 @@ async function guess(
         console.error(`  ignoring ${JSON.stringify(choice)}: not one of your categories`);
       }
     }
-  }
+    done += batch.length;
+    console.error(`  ${done} of ${rows.length} done`);
+  });
   return guesses;
 }
 

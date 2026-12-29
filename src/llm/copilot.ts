@@ -1,11 +1,10 @@
-import { createRequire } from 'node:module';
-import { approveAll, CopilotClient } from '@github/copilot-sdk';
+import { approveAll, CopilotClient, RuntimeConnection } from '@microsoft/copilot-sdk';
 import { z } from 'zod';
 
 /**
- * GitHub Copilot as a JSON-answering LLM, through the Copilot CLI's login
- * (the `copilot` command must be installed and signed in). Each question runs
- * in a fresh session with no tools, so the model only answers from the prompt.
+ * GitHub Copilot as a JSON-answering LLM, through the Copilot CLI's login (sign
+ * in with the `copilot` command first). Each question runs in a fresh session
+ * with no tools, so the model only answers from the prompt.
  */
 export const DEFAULT_MODEL = 'gpt-5.6-luna';
 const TIMEOUT_MS = 180_000;
@@ -39,20 +38,13 @@ export class Llm {
   }
 
   static async start(model = DEFAULT_MODEL): Promise<Llm> {
-    // @github/copilot is pinned to the CLI version this SDK speaks to; without
-    // COPILOT_AUTO_UPDATE=false it would hand off to a newer installed CLI.
-    const cliPath = createRequire(import.meta.url).resolve('@github/copilot/npm-loader.js');
+    // In its own process, a crash of the Copilot runtime can't take down this
+    // one, which may have the budget open.
     const client = new CopilotClient({
-      env: { ...process.env, COPILOT_CLI_PATH: cliPath, COPILOT_AUTO_UPDATE: 'false' },
+      mode: 'coding-agent',
+      runtime: RuntimeConnection.forSpawnedStdio(),
     });
-    try {
-      await client.start();
-    } catch (error) {
-      throw new Error(
-        `${(error as Error).message} (@github/copilot must be the version that ` +
-          '@github/copilot-sdk expects: see node_modules/@github/copilot-sdk/dist/cliVersion.js)',
-      );
-    }
+    await client.start();
     return new Llm(client, model);
   }
 
@@ -64,8 +56,8 @@ export class Llm {
   async askJson(prompt: string): Promise<Record<string, string>> {
     const session = await this.#client.createSession({
       model: this.model,
-      onPermissionRequest: approveAll,
-      availableTools: [],
+      permissions: { onRequest: approveAll },
+      tools: { availableTools: [] },
     });
     try {
       const reply = await session.sendAndWait({ prompt }, TIMEOUT_MS);
@@ -112,7 +104,7 @@ export class Llm {
   }
 }
 
-/** Run `fn` with a started Llm, always stopping the Copilot CLI afterwards. */
+/** Run `fn` with a started Llm, always stopping the Copilot runtime afterwards. */
 export async function withLlm<T>(model: string, fn: (llm: Llm) => Promise<T>): Promise<T> {
   const llm = await Llm.start(model);
   try {

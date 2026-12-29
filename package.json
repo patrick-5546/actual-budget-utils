@@ -13,8 +13,7 @@
   },
   "dependencies": {
     "@actual-app/api": "26.12.0",
-    "@github/copilot": "1.0.112",
-    "@github/copilot-sdk": "^1.0.34",
+    "@microsoft/copilot-sdk": "^2.0.16",
     "commander": "^15.1.0",
     "csv-parse": "^7.0.3",
     "csv-stringify": "^6.9.0",

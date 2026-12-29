@@ -25,7 +25,7 @@ node src/cli.ts doctor                   # checks the settings below
 | `FIREFLY_III_URL`, `FIREFLY_III_PAT` | Only for the one-time migration.                                                      |
 
 The LLM commands use the signed-in [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)
-account; they run the CLI version pinned in `package.json`.
+account.
 
 ### Private configuration
 
@@ -198,9 +198,6 @@ matching, so they would come in twice.
 - `@actual-app/api` must match the server's version, and every command
   checks: upgrade them together with
   `npm install --save-exact @actual-app/api@<server version>`.
-- `@github/copilot` is pinned to the CLI version `@github/copilot-sdk`
-  expects (`node_modules/@github/copilot-sdk/dist/cliVersion.js`); bump them
-  together.
 - Dependabot proposes the other npm and GitHub Actions updates after a week.
 - Update the tools in `mise.toml` with `mise upgrade`, then commit `mise.lock`.
 

@@ -151,6 +151,18 @@ Hidden groups are left out, as on the Budget page. Hide **Savings & Investing**
 there too, so that money you invest counts as saved instead of spent. The
 summary shows it as **Invested**.
 
+### New year
+
+Budgeted categories carry their balances from month to month, so an uneven
+month evens out over the year. To start a year from zero, click each one's
+balance on the Budget page and choose **Remove overspending rollover** in
+December, then **Rollover overspending** in January. Do it in that order,
+since each choice also applies to every later month. Leave the Pass-through
+categories rolling over.
+
+Then set each category's January budget and choose **Copy until year end** in
+its menu.
+
 ## Migration from Firefly III (one time)
 
 The migration is re-runnable: every step reads the Firefly snapshot and the

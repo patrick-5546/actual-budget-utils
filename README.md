@@ -127,9 +127,13 @@ reimburses, and the reimbursement itself in the **Reimbursable** category
 (group **Pass-through**). The trip then nets to zero instead of showing up as
 spending and income. That category carries its balance forward, so a
 reimbursement you're still waiting for stays visible as a negative balance
-from month to month. Exclude the Pass-through group in reports (filter
-`Category group is not Pass-through`) to see only your usual income and
-expenses.
+from month to month.
+
+Hide the Pass-through group on the Budget page so that tracking budgeting
+leaves it out of the month's totals, then choose **Toggle hidden categories**
+in the **Category** column's menu to keep it on the page and in the category
+picker. In reports, filter `Category group is not Pass-through` to see only
+your usual income and expenses.
 
 Money you move to an account Actual doesn't track and back, such as a
 bank-bonus account or an account abroad, goes in **Untracked Accounts** in

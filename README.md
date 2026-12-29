@@ -140,9 +140,16 @@ bank-bonus account or an account abroad, goes in **Untracked Accounts** in
 the same way. When a bonus comes back with it, split that transaction so the
 bonus is Interest & Rewards.
 
-`node src/cli.ts year-summary 2027` prints each category's budgeted,
-spent and +/- for the year, up to the last month that has ended. If you haven't
-imported that month yet, stop at an earlier one with `--through 5`.
+### Year summary
+
+`node src/cli.ts year-summary 2027` prints what each group and category
+budgeted and spent, and how much you saved, up to the last month that has
+ended. If you haven't imported that month yet, stop at an earlier one with
+`--through 5`.
+
+Hidden groups are left out, as on the Budget page. Hide **Savings & Investing**
+there too, so that money you invest counts as saved instead of spent. The
+summary shows it as **Invested**.
 
 ## Migration from Firefly III (one time)
 

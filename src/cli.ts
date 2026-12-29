@@ -77,7 +77,7 @@ program
 
 program
   .command('year-summary')
-  .description("a year's budgeted, spent and +/- per category, up to the last month that has ended")
+  .description("a year's budgeted, spent and saved amounts, up to the last month that has ended")
   .argument('<year>', 'calendar year, e.g. 2026')
   .option('--through <month>', 'stop after this month (1-12) instead')
   .option('--local <budgetId>', 'use a local rehearsal budget instead of the server one')

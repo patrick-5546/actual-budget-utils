@@ -96,11 +96,11 @@ is `migration/`; none of it may be committed.
    then prints the balance to compare with the statement.
 
 3. Let Copilot categorize what the rules left uncategorized, then review the
-   guesses in Actual by searching `#ai-guess`; correcting one teaches Actual's
-   payee rules. A foreign transaction fee instead gets the category of the
-   purchase it was charged on (3% of it, on the same card). A refund gets the
-   category of the purchase it returns (same account, payee and amount, in
-   the 90 days before), tagged for review like the guesses:
+   guesses in Actual by searching `#ai-guess`. A foreign transaction fee
+   instead gets the category of the purchase it was charged on (3% of it, on
+   the same card). A refund gets the category of the purchase it returns (same
+   account, payee and amount, in the 90 days before), tagged for review like
+   the guesses:
 
    ```sh
    node src/cli.ts guess-categories --dry-run
@@ -110,9 +110,15 @@ is `migration/`; none of it may be committed.
    Once they're reviewed, select them in Actual and clear the tag from their
    notes with **Find and Replace**, so the search only finds new guesses.
 
+   What a rule categorizes isn't tagged for review, so only keep rules for
+   payees that always get the same category, and add one by hand when you keep
+   confirming the same guess. Turn off **Payees → Category learning settings**
+   in Actual, or it adds rules by itself from the categories you change.
+
 4. In Actual, **Reconcile** each account against its statement balance, then
-   budget the month. Wait about a week after a month ends to call it final;
-   late purchases may not have posted yet.
+   budget the month. Skim it first for what a rule or guess can't know, such as
+   a gift bought with the groceries. Wait about a week after a month ends to
+   call it final; late purchases may not have posted yet.
 
 ### Money you get back
 

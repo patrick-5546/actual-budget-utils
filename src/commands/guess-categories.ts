@@ -76,9 +76,9 @@ async function guess(
 /**
  * Ask Copilot to categorize the transactions that rules left uncategorized,
  * then set each guess and tag it #ai-guess so it can be reviewed in Actual
- * (filter on the tag; fixing one teaches Actual's payee rules). A foreign
- * transaction fee gets its purchase's category instead, tagged only when
- * that category is a guess too; a refund gets its purchase's, always tagged.
+ * (filter on the tag). A foreign transaction fee gets its purchase's category
+ * instead, tagged only when that category is a guess too; a refund gets its
+ * purchase's, always tagged.
  */
 export async function guessCategories(options: {
   since?: string;

@@ -17,10 +17,10 @@ minimum_release_age = "7d"
 lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 
 [tools]
-node = "26.13.1"
-rumdl = "0.3.7"
-typos = "1.52.2"
-actionlint = "1.7.12"
+node = "lts"
+rumdl = "latest"
+typos = "latest"
+actionlint = "latest"
 # actionlint checks the workflows' shell steps with it.
-shellcheck = "0.11.0"
-zizmor = "1.33.1"
+shellcheck = "latest"
+zizmor = "latest"

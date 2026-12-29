@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { styleText } from 'node:util';
 import { Command } from 'commander';
-import { yearSummary } from './commands/budget.ts';
 import { doctor } from './commands/doctor.ts';
 import { fireflyExport } from './commands/firefly-export.ts';
 import { guessCategories } from './commands/guess-categories.ts';
 import { importFiles } from './commands/import.ts';
 import { migrateBudgets, migrateBuild, migrateSuggest, migrateVerify } from './commands/migrate.ts';
+import { yearSummary } from './commands/year-summary.ts';
 import { DEFAULT_MODEL } from './llm/copilot.ts';
 
 const program = new Command('actual-utils')
@@ -76,11 +76,10 @@ program
   .action(guessCategories);
 
 program
-  .command('budget')
-  .description('budget reports')
   .command('year-summary')
-  .description("a year's budgeted, spent and +/- per category")
+  .description("a year's budgeted, spent and +/- per category, up to the last month that has ended")
   .argument('<year>', 'calendar year, e.g. 2026')
+  .option('--through <month>', 'stop after this month (1-12) instead')
   .option('--local <budgetId>', 'use a local rehearsal budget instead of the server one')
   .action(yearSummary);
 

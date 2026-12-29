@@ -1,24 +1,52 @@
 import * as api from '@actual-app/api';
 import { type Target, withBudget } from '../actual/client.ts';
+import { previousMonth } from '../util/dates.ts';
 import { formatCents } from '../util/money.ts';
 import { type Cell, type Column, print, styled, table } from '../util/output.ts';
 
 /**
- * For one calendar year: each expense category's budgeted and spent totals and
- * the difference (positive = under budget), plus the overall total. The
- * yearly scorecard that sum-budget-diffs gave in Firefly.
+ * The last month a year's summary covers: number `through` if given, otherwise
+ * the last one that has ended, so a year in progress isn't compared with budgets
+ * for months still to come.
  */
-export async function yearSummary(year: string, options: { local?: string }): Promise<void> {
+export function lastSummaryMonth(year: string, through?: string, now = new Date()): string {
+  if (through !== undefined) {
+    if (!/^(0?[1-9]|1[0-2])$/.test(through)) {
+      throw new Error(`--through must be a month from 1 to 12, not ${through}`);
+    }
+    return `${year}-${through.padStart(2, '0')}`;
+  }
+  const ended = previousMonth(
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
+  );
+  if (ended < `${year}-01`) {
+    throw new Error(`No month of ${year} has ended yet; choose the last one with --through`);
+  }
+  return ended < `${year}-12` ? ended : `${year}-12`;
+}
+
+/**
+ * For one calendar year, or the part of it so far: each expense category's
+ * budgeted and spent totals and the difference (positive = under budget), plus
+ * the overall total. The yearly scorecard that sum-budget-diffs gave in Firefly.
+ */
+export async function yearSummary(
+  year: string,
+  options: { through?: string; local?: string },
+): Promise<void> {
   if (!/^\d{4}$/.test(year)) {
     throw new Error(`Year must look like 2026, not ${year}`);
   }
+  const last = lastSummaryMonth(year, options.through);
   const target: Target = options.local
     ? { kind: 'local', budgetId: options.local }
     : { kind: 'server' };
   await withBudget(target, async () => {
-    const months = (await api.getBudgetMonths()).filter((m) => m.startsWith(`${year}-`));
+    const months = (await api.getBudgetMonths()).filter(
+      (m) => m.startsWith(`${year}-`) && m <= last,
+    );
     if (months.length === 0) {
-      throw new Error(`The budget has no months in ${year}`);
+      throw new Error(`The budget has no months from ${year}-01 to ${last}`);
     }
     const totals = new Map<string, { budgeted: number; spent: number }>();
     for (const month of months) {

@@ -1,4 +1,5 @@
 import * as api from '@actual-app/api';
+import { runRules } from './actual/rules.ts';
 import { type BankId, type BankRow, importedIds, parseBankFile } from './banks/banks.ts';
 import {
   applyVenmoNotes,
@@ -52,10 +53,10 @@ export interface ReadyImport {
   accounts: [account: string, rows: Pending[]][];
   config: AccountsConfig;
   payees: ReadonlyMap<string, string>;
-  /** Rows deliberately left out, by reason. */
+  /** Rows left out that may need a look, by reason. */
   leftOut: [reason: string, count: number][];
-  /** How many of the Venmo statements' notes were copied onto bank rows, if there were any. */
-  venmoNotes?: { copied: number; total: number };
+  /** How many of the bank's Venmo rows got a note, if there was a Venmo statement. */
+  venmoNotes?: { noted: number; total: number };
 }
 
 /** Parse bank files, refusing all of them if any can't be read or mapped to an account. */
@@ -97,12 +98,7 @@ export function readImport(
     }
     const ids = importedIds(parsed.rows);
     parsed.rows.forEach((row, i) => {
-      if (since && row.date < since) {
-        count(`before ${since}`);
-        return;
-      }
-      if (until && row.date > until) {
-        count(`after ${until}`);
+      if ((since && row.date < since) || (until && row.date > until)) {
         return;
       }
       const account = accounts[row.accountKey];
@@ -141,6 +137,10 @@ export function readImport(
       `Nothing imported; add these account keys to config/accounts.json: ${[...unknownKeys].join(', ')}`,
     );
   }
+  if (byAccount.size === 0) {
+    const dates = [since && `from ${since}`, until && `through ${until}`].filter(Boolean);
+    throw new Error(['The files have no rows to import', ...dates].join(' '));
+  }
 
   const order = (pending: Pending[]) => Math.min(...pending.map((p) => BANK_ORDER.indexOf(p.bank)));
   return {
@@ -156,8 +156,7 @@ function copyVenmoNotes(
   pending: readonly Pending[],
   venmoRows: VenmoRow[],
 ): ReadyImport['venmoNotes'] {
-  const notes = venmoBankNotes(venmoRows);
-  if (notes.length === 0) {
+  if (venmoRows.length === 0) {
     return undefined;
   }
   const targets = pending.map((p) => ({
@@ -166,11 +165,11 @@ function copyVenmoNotes(
     description: p.row.payee,
     notes: p.notes,
   }));
-  const unmatched = applyVenmoNotes(targets, notes);
+  const counts = applyVenmoNotes(targets, venmoBankNotes(venmoRows));
   targets.forEach((target, i) => {
     (pending[i] as Pending).notes = target.notes;
   });
-  return { copied: notes.length - unmatched.length, total: notes.length };
+  return counts;
 }
 
 /** What an import does, or would do, with one bank row. */
@@ -180,8 +179,15 @@ export interface ImportedRow {
   amount: number;
   /** The bank's description. */
   description: string;
-  /** The payee's name, or the other account of a transfer. */
+  /**
+   * The payee's name, or the other account of a transfer. A plan has what the
+   * transaction will have: a matched one keeps its own, and rules can change a
+   * new one's.
+   */
   payee: string;
+  transfer: boolean;
+  /** Only in a plan: the category the transaction will have, if any. */
+  category?: string;
   notes: string | null;
   /**
    * `matched` links the row to a transaction that didn't have its import id.
@@ -189,8 +195,13 @@ export interface ImportedRow {
    * their transaction, e.g. with the category of a new rule.
    */
   status: 'new' | 'matched' | 'imported';
+  /**
+   * Only in a plan: the payee of a transaction with a new row's date and amount
+   * that no row in the files accounts for. The bank may have reworded the row.
+   */
+  sameAs?: string;
   /** The transaction a matched row is linked to. */
-  existing?: { date: string; payee: string; notes: string | null };
+  existing?: { date: string; notes: string | null };
 }
 
 export interface ImportResult {
@@ -254,6 +265,7 @@ async function run(ready: ReadyImport, dryRun: boolean): Promise<ImportResult> {
   }
 
   const done: ImportResult = { accounts: [], categorized: 0 };
+  const outcome = dryRun ? await outcomes() : undefined;
   for (const [account, pending] of ready.accounts) {
     const id = accountId(account);
     const transactions: NewTransaction[] = pending.map(
@@ -287,12 +299,85 @@ async function run(ready: ReadyImport, dryRun: boolean): Promise<ImportResult> {
     }
     // Rows that aren't in here are new.
     const found = new Map(result.updatedPreview.map((p) => [p.transaction.imported_id, p]));
-    done.accounts.push({
-      account,
-      rows: pending.map((p) => importedRow(p, found.get(p.importedId), ready.payees)),
-    });
+    const rows = pending.map((p) => importedRow(p, found.get(p.importedId), ready.payees));
+    if (outcome) {
+      const transactionsNow = await api.getTransactions(id, '1900-01-01', '2100-12-31');
+      const saved = new Map(transactionsNow.map((t) => [t.imported_id, t]));
+      const inFiles = new Set<string | null | undefined>(pending.map((p) => p.importedId));
+      const unaccounted = transactionsNow.filter(
+        (t) => t.imported_id && !inFiles.has(t.imported_id),
+      );
+      for (const [i, row] of rows.entries()) {
+        const { importedId, category } = pending[i] as Pending;
+        const match = found.get(importedId);
+        Object.assign(
+          row,
+          match
+            ? outcome.existing(match, saved.get(importedId))
+            : await outcome.new(transactions[i] as NewTransaction, category),
+        );
+        const same = unaccounted.find((t) => t.date === row.date && t.amount === row.amount);
+        if (row.status === 'new' && same) {
+          row.sameAs = outcome.describe(same).payee ?? 'a transaction without a payee';
+        }
+      }
+    }
+    done.accounts.push({ account, rows });
   }
   return done;
+}
+
+type Outcome = Partial<Pick<ImportedRow, 'payee' | 'transfer' | 'category'>>;
+
+/** The payee and category ids of a transaction. */
+interface Ids {
+  payee?: string | null;
+  category?: string | null;
+}
+
+/** Finds the payee and category that rows' transactions will have after an import. */
+async function outcomes() {
+  const payees = new Map((await api.getPayees()).map((p) => [p.id, p]));
+  const payeeIds = new Map(
+    [...payees.values()].filter((p) => !p.transfer_acct).map((p) => [p.name.toLowerCase(), p.id]),
+  );
+  const accountNames = new Map((await api.getAccounts()).map((a) => [a.id, a.name]));
+  const categoryNames = new Map((await api.getCategories()).map((c) => [c.id, c.name]));
+
+  const describe = (ids: Ids, fixedCategory?: string): Outcome => {
+    // The import has yet to create a payee that isn't here, so the row's name stands.
+    const payee = payees.get(ids.payee ?? '');
+    if (payee?.transfer_acct) {
+      return { payee: accountNames.get(payee.transfer_acct), transfer: true };
+    }
+    const category = fixedCategory ?? categoryNames.get(ids.category ?? '');
+    return { ...(payee ? { payee: payee.name } : {}), ...(category ? { category } : {}) };
+  };
+
+  return {
+    describe,
+
+    /** For a new row: what the budget's rules make of it. */
+    async new(
+      { payee_name, ...transaction }: NewTransaction,
+      fixedCategory: string | undefined,
+    ): Promise<Outcome> {
+      // A payee that the import has yet to create matches no rule on payees.
+      const payee =
+        transaction.payee ?? payeeIds.get(payee_name?.toLowerCase() ?? '') ?? 'not created yet';
+      return describe(await runRules({ category: null, ...transaction, payee }), fixedCategory);
+    },
+
+    /** For any other row: its transaction's own, filled in from the row where it has none. */
+    existing(match: Found, saved: Ids | undefined): Outcome {
+      const own = ((match.existing || saved) ?? {}) as Ids;
+      const added: Ids = match.ignored ? {} : match.transaction;
+      return describe({
+        payee: own.payee || added.payee,
+        category: own.category || added.category,
+      });
+    },
+  };
 }
 
 type Found = Awaited<ReturnType<typeof api.importTransactions>>['updatedPreview'][number];
@@ -306,7 +391,6 @@ function importedRow(
     | {
         date: string;
         imported_id?: string | null;
-        payee_name?: string | null;
         notes?: string | null;
       }
     | undefined;
@@ -316,17 +400,10 @@ function importedRow(
     amount: row.amount,
     description: row.payee,
     payee: transferTo ?? payeeName(row.payee, payees),
+    transfer: transferTo !== undefined,
     notes,
     status: !found ? 'new' : existing ? 'matched' : 'imported',
-    ...(existing
-      ? {
-          existing: {
-            date: existing.date,
-            payee: existing.payee_name ?? '',
-            notes: existing.notes ?? null,
-          },
-        }
-      : {}),
+    ...(existing ? { existing: { date: existing.date, notes: existing.notes ?? null } } : {}),
   };
 }
 

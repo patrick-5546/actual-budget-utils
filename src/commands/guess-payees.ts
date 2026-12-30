@@ -1,6 +1,15 @@
+import { withBudget } from '../actual/client.ts';
 import { defaultLlmProvider, type LlmProvider } from '../config.ts';
 import { withLlm } from '../llm/llm.ts';
-import { guessPayees, type PayeeGuess, unnamedPayees } from '../payee-guesses.ts';
+import {
+  budgetPayees,
+  guessPayees,
+  inReviewOrder,
+  nameFromBudget,
+  namesInUse,
+  type PayeeGuess,
+  unnamedPayees,
+} from '../payee-guesses.ts';
 import { addPayees, payeeRows } from '../payees.ts';
 import { facts, print, styled, table } from '../util/output.ts';
 import { readBankFiles } from './import.ts';
@@ -8,10 +17,14 @@ import { readBankFiles } from './import.ts';
 const CHECK: Record<PayeeGuess['status'], string> = {
   existing: 'guess: existing name',
   new: 'guess: new name',
+  past: 'from Actual',
   unclear: 'needs a name',
 };
 
-/** Name the payees in bank CSV files that config/payees.csv doesn't list, and add them to it. */
+/**
+ * Name the payees in bank CSV files that config/payees.csv doesn't list, from
+ * the budget's past transactions or by asking the LLM, and add them to it.
+ */
 export async function guessAndSavePayees(
   paths: string[],
   options: {
@@ -37,12 +50,20 @@ export async function guessAndSavePayees(
     );
     return;
   }
-  const guesses = await withLlm(provider, options.model, (llm) =>
-    guessPayees(asked, llm, {
-      existing: new Set(ready.payees.values()),
-      report: (message) => console.error(message),
-    }),
-  );
+  const budget = await withBudget(budgetPayees);
+  const names = namesInUse(ready.payees.values(), budget);
+  const { named, others } = nameFromBudget(asked, budget, names);
+  const guesses = inReviewOrder([
+    ...(others.length > 0
+      ? await withLlm(provider, options.model, (llm) =>
+          guessPayees(others, llm, {
+            existing: names,
+            report: (message) => console.error(message),
+          }),
+        )
+      : []),
+    ...named,
+  ]);
   const added = options.dryRun
     ? 0
     : addPayees(
@@ -63,7 +84,7 @@ export async function guessAndSavePayees(
           guesses.map(({ description, payee, status }) => [
             description,
             payee || styled('–', 'dim'),
-            status === 'new' ? CHECK[status] : styled(CHECK[status], 'yellow'),
+            status === 'new' || status === 'past' ? CHECK[status] : styled(CHECK[status], 'yellow'),
           ]),
         )
       : '',

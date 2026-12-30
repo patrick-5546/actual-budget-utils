@@ -5,6 +5,7 @@ import { doctor } from './commands/doctor.ts';
 import { guessAndSaveCategories } from './commands/guess-categories.ts';
 import { guessAndSavePayees } from './commands/guess-payees.ts';
 import { importFiles } from './commands/import.ts';
+import { serve } from './commands/serve.ts';
 import { printYearSummary } from './commands/year-summary.ts';
 import { LLM_PROVIDERS } from './config.ts';
 
@@ -25,8 +26,14 @@ program
   .action(doctor);
 
 program
+  .command('serve')
+  .description('import in a web page that only this computer can open')
+  .option('--port <number>', 'where to serve it', '5010')
+  .action(serve);
+
+program
   .command('guess-payees')
-  .description('ask an LLM to name the payees that config/payees.csv lacks, before an import')
+  .description('name the payees that config/payees.csv lacks, from the budget or by asking an LLM')
   .argument('<paths...>', 'CSV files or folders')
   .option('--since <date>', 'ignore rows dated before YYYY-MM-DD')
   .option('--until <date>', 'ignore rows dated after YYYY-MM-DD')

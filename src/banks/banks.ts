@@ -30,7 +30,7 @@ export interface ParsedFile {
   bank: BankId;
   file: string;
   rows: BankRow[];
-  /** Rows deliberately left out, by reason. */
+  /** Rows left out that may need a look, by reason. */
   skipped: Record<string, number>;
   /** PayPal only: the balance before the file's first row. */
   openingBalance?: number;
@@ -304,7 +304,6 @@ export const BANKS: readonly Bank[] = [
         const type = cell(row, 'Type', n);
         if (PAYPAL_HOLD_TYPES.has(type)) {
           // The settled card transaction carries the real amount.
-          skip(result, 'card hold or hold reversal');
           return;
         }
         const parsed: BankRow = {

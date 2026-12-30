@@ -197,7 +197,6 @@ test('PayPal: balance check, holds dropped, Savings moves, ids and opening balan
       ['General GI/Open wallet Transaction', -3000, 'A5', 'paypal:savings'],
     ],
   );
-  assert.equal(file.skipped['card hold or hold reversal'], 2);
 });
 
 test('PayPal: refuses a report that does not reconcile and non-USD rows', () => {

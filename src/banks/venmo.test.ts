@@ -84,13 +84,14 @@ test('notes go onto the nearest matching Venmo bank row, once each', () => {
     { date: '2026-09-02', amount: -123456, description: 'Venmo - Payment', notes: null },
     { date: '2026-09-24', amount: 3500, description: 'Venmo - Cashout', notes: 'mine' },
     { date: '2026-09-24', amount: 3500, description: 'Payroll', notes: null },
+    { date: '2026-09-28', amount: 700, description: 'Venmo - Cashout', notes: null },
   ];
-  const unmatched = applyVenmoNotes(rows, [
+  const counts = applyVenmoNotes(rows, [
     ...venmoBankNotes(parseVenmoStatement(STATEMENT)),
     { date: '2026-01-01', amount: 123, note: 'Venmo cashout' },
   ]);
   assert.equal(rows[0]?.notes, 'Venmo to Room Mate: September rent');
   assert.equal(rows[1]?.notes, 'mine | Venmo from Pat Pal: Concert ticket; from Sam Pal: Gas');
   assert.equal(rows[2]?.notes, null);
-  assert.equal(unmatched.length, 1);
+  assert.deepEqual(counts, { noted: 2, total: 3 });
 });

@@ -7,8 +7,8 @@ const FEE_DAYS = 2;
 /** Most days a refund comes after its purchase. */
 export const REFUND_DAYS = 90;
 
-export const isForeignFee = (bankText: string): boolean =>
-  /foreign transaction fee/i.test(bankText);
+export const isForeignFee = (description: string): boolean =>
+  /foreign transaction fee/i.test(description);
 
 interface Row {
   id: string;

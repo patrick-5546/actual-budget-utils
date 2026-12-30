@@ -49,14 +49,23 @@ is `migration/` (old Firefly III data); none of it may be committed.
 - `config/payees.csv` names payees: each row maps a payee key (the bank
   description without store numbers and codes) to the payee name. A key
   that isn't listed, or has no name, is used as the name, in title case.
+  If you rename a payee in Actual, rename it here too, or the next import
+  brings the old name back.
   `guess-payees` adds rows; any columns but `key` and `payee` are only for you.
 - `config/category_hints.md` is free-form guidance for `guess-categories`.
 
 ## Monthly workflow
 
+`node src/cli.ts serve` does steps 2 and 3 in a web page that only this
+computer can open: drop in the files, name the new payees, look over the
+preview, then import. Nothing is saved until you import, and the page keeps no
+copy of the files.
+
 1. Download each bank's CSV into one folder, from a week before your last
    import through today. Don't open and re-save the files in Excel; it changes
-   the date format and the importer refuses the file.
+   the date format and the importer refuses the file. Include every card you
+   paid from a bank account. Without its file, a payment can be added as
+   spending, then again as a transfer when you import the card later.
    - PayPal: **Activity → Download**, with **Transaction type: Balance
      affecting**. The other reports include authorizations that move no money.
    - Wealthfront: the cash account's activity; its `Transfer` rows to
@@ -67,8 +76,9 @@ is `migration/` (old Firefly III data); none of it may be committed.
      the payment of the same amount, so include last month's statement when
      a payment from its last days was cashed out this month.
 
-2. Let the LLM name the payees that `config/payees.csv` doesn't list yet, with
-   `--since` a week before your last import:
+2. Name the payees that `config/payees.csv` doesn't list yet, with `--since` a
+   week before your last import. A payee gets the name that past transactions
+   with the same bank description have in Actual, or else a guess from the LLM:
 
    ```sh
    node src/cli.ts guess-payees ~/Downloads/statements --since 2026-12-21
@@ -93,8 +103,12 @@ is `migration/` (old Firefly III data); none of it may be committed.
 
    Re-importing a file adds nothing: each row gets a stable import id (the
    bank's own, or one derived from its date, amount, description and position
-   among identical rows). Without one, Actual matches a row to an existing
-   transaction with the same amount within a week.
+   among identical rows). A row that's new to the budget is matched to a
+   transaction without an import id, if one has the same amount within a week.
+   The same payee is preferred, but not required. If the bank has since
+   reworded a row, its derived id changes and it looks new, so check the rows
+   that the preview says may already be in. If one is a duplicate, import it
+   and delete the new copy in Actual; it won't come back.
 
    Interest that only a statement shows, such as PayPal Savings', comes from
    you: when an import touches an account listed under `statementInterest` in

@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as api from '@actual-app/api';
+import { withTestBudget } from './actual/test-budget.ts';
 import { readImport } from './import.ts';
 import { Llm } from './llm/llm.ts';
-import { guessPayees, unnamedPayees } from './payee-guesses.ts';
+import {
+  budgetPayees,
+  guessPayees,
+  inReviewOrder,
+  nameFromBudget,
+  namesInUse,
+  unnamedPayees,
+} from './payee-guesses.ts';
 
 /** An LLM that answers by payee key, reading the prompt as a real one would. */
 const answering = (byKey: Record<string, string>) => {
@@ -51,18 +60,19 @@ test('unnamedPayees groups descriptions by key, without named payees and transfe
   assert.deepEqual(unnamedPayees(ready), []);
 });
 
-test('guesses put existing names first and unclear payees last', async () => {
+test('guesses reuse names, whatever their case, with unclear payees last', async () => {
   const { prompts, llm } = answering({
     'WC*VSO': '',
     ZOO: 'City  Zoo ',
     'CITY ZOO SHOP': 'CITY ZOO',
     WHOLEFDS: 'whole foods',
   });
-  const guesses = await guessPayees(
+  const answers = await guessPayees(
     ['WC*VSO', 'ZOO', 'CITY ZOO SHOP', 'WHOLEFDS', 'NO ANSWER'].map(payee),
     llm,
     { existing: ['Whole Foods'], report },
   );
+  const guesses = inReviewOrder(answers);
   assert.deepEqual(
     guesses.map((g) => [g.key, g.payee, g.status]),
     [
@@ -84,4 +94,52 @@ test('many payees are asked about in groups that know the names before them', as
   assert.equal(prompts.length, 2);
   assert.doesNotMatch(prompts[0] ?? '', /^- N SHOP X$/m);
   assert.match(prompts[1] ?? '', /^- N SHOP X$/m);
+});
+
+test("payees get the name that the budget's transactions agree on", async () => {
+  await withTestBudget({ accounts: ['Card', 'Cash'], categories: [] }, async ({ accounts }) => {
+    const card = accounts.get('Card') as string;
+    const add = (imported_payee: string, payee_name: string) => ({
+      date: '2026-06-01',
+      amount: -100,
+      imported_payee,
+      payee_name,
+    });
+    await api.addTransactions(card, [
+      add('MUJI #1 SEATTLE', 'Muji'),
+      add('MUJI #2 BELLEVUE', 'Muji'),
+      add('WHOLEFDS #7', 'whole foods'),
+      // Two names, and one that is only the bank's text.
+      add('PAYPAL *1A', 'Knit Shop'),
+      add('PAYPAL *2B', 'Bike Parts'),
+      add('CAFE #5  SEATTLE', 'Cafe #5 Seattle'),
+      add('85C BAKERY 12', '85°C Bakery'),
+    ]);
+    const toCash = (await api.getPayees()).find((p) => p.transfer_acct === accounts.get('Cash'));
+    await api.addTransactions(
+      card,
+      [{ date: '2026-06-01', amount: -500, imported_payee: 'AUTOPAY', payee: toCash?.id }],
+      { runTransfers: true },
+    );
+
+    const budget = await budgetPayees();
+    const names = namesInUse(['Whole Foods'], budget);
+    assert.deepEqual(names, ['85°C Bakery', 'Bike Parts', 'Knit Shop', 'Muji', 'Whole Foods']);
+    const { named, others } = nameFromBudget(
+      ['MUJI', 'WHOLEFDS', 'PAYPAL', 'CAFE', 'AUTOPAY', 'NEW'].map(payee),
+      budget,
+      names,
+    );
+    assert.deepEqual(
+      named.map((g) => [g.key, g.payee, g.status]),
+      [
+        ['MUJI', 'Muji', 'past'],
+        ['WHOLEFDS', 'Whole Foods', 'past'],
+      ],
+    );
+    assert.deepEqual(
+      others.map((p) => p.key),
+      ['PAYPAL', 'CAFE', 'AUTOPAY', 'NEW'],
+    );
+  });
 });

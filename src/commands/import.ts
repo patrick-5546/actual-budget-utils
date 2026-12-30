@@ -108,13 +108,26 @@ function printResult(ready: ReadyImport, result: ImportResult): void {
       ],
       [
         'Venmo notes',
-        venmoNotes ? `${venmoNotes.copied} of ${venmoNotes.total} copied onto bank rows` : [],
+        venmoNotes
+          ? `${venmoNotes.noted} of ${venmoNotes.total} Venmo rows got one from the statements`
+          : [],
       ],
       [
         'Payees',
         unnamed > 0
           ? `${unnamed} without a name in config/payees.csv; guess-payees can add them before an import`
           : [],
+      ],
+      [
+        'Check',
+        all.flatMap((row) =>
+          row.sameAs
+            ? [
+                `${row.date} ${formatCents(row.amount)} ${row.description}: same date and amount ` +
+                  `as ${row.sameAs}, already in the budget`,
+              ]
+            : [],
+        ),
       ],
       ['Left out', countLines(leftOut)],
     ]),

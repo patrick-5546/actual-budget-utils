@@ -6,35 +6,35 @@ They use the official
 [`@actual-app/api`](https://actualbudget.org/docs/api/) package, which works on
 a local, decrypted copy of the budget and syncs it with the server.
 
+It imports CSV files from Bilt, BMO, Capital One, Chase, Citi, PayPal and
+Wealthfront, and copies the notes from Venmo statements.
+
+[Budgeting in Actual with this tool](docs/budgeting.md) covers the habits it
+expects and how to set up Actual for it.
+
 ## Setup
 
+[mise](https://mise.jdx.dev/) installs the right version of Node and the lint
+tools.
+
 ```sh
-mise trust && make setup                 # Node and the lint tools, then npm ci
+mise trust && make setup
 cp .env.example .env && chmod 600 .env   # then fill it in
-node src/cli.ts doctor                   # checks the settings below
+cp config/accounts.example.json config/accounts.json   # then list your accounts
+node src/cli.ts doctor   # checks .env and the connection to the server
 ```
 
-### `.env`
-
-| Variable            | What it is                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------- |
-| `ACTUAL_SERVER_URL` | The Actual server's URL.                                                              |
-| `ACTUAL_API`        | A budget-scoped API key: in the budget, **Settings → General → Security → API keys**. |
-| `ACTUAL_KEY`        | The budget's end-to-end encryption password. Keep a copy in a password manager.       |
-| `ACTUAL_SYNC_ID`    | The budget's sync ID: **Settings → Show advanced settings → Sync ID**.                |
-| `LLM`               | The LLM that guesses payees and categories: `claude` or `copilot`.                    |
-
-`guess-categories` sends transactions to the LLM that `LLM` picks, and
-`guess-payees` sends it bank descriptions and your payee names. Both use its
-command-line tool's login:
+`guess-categories` sends transactions to the LLM that `LLM` in `.env` picks, and
+`guess-payees` and `serve` send it bank descriptions and your payee names. They
+use the login of its command-line tool:
 
 - `claude` (the default): [Claude Code](https://code.claude.com/docs/en/setup).
 - `copilot`: the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli).
 
 ### Private configuration
 
-Everything under `config/` except the `*.example.*` files is gitignored, as
-is `migration/` (old Firefly III data); none of it may be committed.
+Everything under `config/` except the `*.example.*` files is gitignored and must
+not be committed.
 
 - `config/accounts.json` maps each bank file's account key to an Actual
   account. Keys are `<bank>` or `<bank>:<id>`, where the id is a card's last
@@ -64,12 +64,10 @@ copy of the files.
 1. Download each bank's CSV into one folder, from a week before your last
    import through today. Don't open and re-save the files in Excel; it changes
    the date format and the importer refuses the file. Include every card you
-   paid from a bank account. Without its file, a payment can be added as
-   spending, then again as a transfer when you import the card later.
+   paid from a bank account.
    - PayPal: **Activity → Download**, with **Transaction type: Balance
      affecting**. The other reports include authorizations that move no money.
-   - Wealthfront: the cash account's activity; its `Transfer` rows to
-     categories are skipped, transfers to the bond portfolio are kept.
+   - Wealthfront: the cash account's activity.
    - Venmo (optional): the month's statement. Nothing is imported from it;
      its notes (who paid whom, for what) are copied onto the matching
      Wealthfront "Venmo" rows in the same import. A cashout is described by
@@ -97,18 +95,15 @@ copy of the files.
    ```
 
    `--since` goes by transaction date, not posted date, so the week of overlap
-   picks up purchases that posted after the last import. Card files are
-   imported before cash accounts, so a card payment rule creates the transfer
-   that the cash account's file then matches.
+   picks up purchases that posted after the last import.
 
-   Re-importing a file adds nothing: each row gets a stable import id (the
-   bank's own, or one derived from its date, amount, description and position
-   among identical rows). A row that's new to the budget is matched to a
-   transaction without an import id, if one has the same amount within a week.
-   The same payee is preferred, but not required. If the bank has since
-   reworded a row, its derived id changes and it looks new, so check the rows
-   that the preview says may already be in. If one is a duplicate, import it
-   and delete the new copy in Actual; it won't come back.
+   Importing a file again adds nothing, unless the bank has reworded a row
+   since. Check the rows that the preview says may already be in. If one is a
+   duplicate, import it and delete the new copy in Actual; it won't come back.
+
+   A row can also match a transaction that didn't come from a file, such as the
+   other side of a transfer. That takes the same amount within a week, but not
+   the same payee.
 
    Interest that only a statement shows, such as PayPal Savings', comes from
    you: when an import touches an account listed under `statementInterest` in
@@ -131,35 +126,10 @@ copy of the files.
    Once they're reviewed, select them in Actual and clear the tag from their
    notes with **Find and Replace**, so the search only finds new guesses.
 
-   What a rule categorizes isn't tagged for review, so only keep rules for
-   payees that always get the same category, and add one by hand when you keep
-   confirming the same guess. Turn off **Payees → Category learning settings**
-   in Actual, or it adds rules by itself from the categories you change.
-
 5. In Actual, **Reconcile** each account against its statement balance, then
    budget the month. Skim it first for what a rule or guess can't know, such as
    a gift bought with the groceries. Wait about a week after a month ends to
    call it final; late purchases may not have posted yet.
-
-### Money you get back
-
-Put costs you front for someone else, such as a work trip the company
-reimburses, and the reimbursement itself in the **Reimbursable** category
-(group **Pass-through**). The trip then nets to zero instead of showing up as
-spending and income. That category carries its balance forward, so a
-reimbursement you're still waiting for stays visible as a negative balance
-from month to month.
-
-Hide the Pass-through group on the Budget page so that tracking budgeting
-leaves it out of the month's totals, then choose **Toggle hidden categories**
-in the **Category** column's menu to keep it on the page and in the category
-picker. In reports, filter `Category group is not Pass-through` to see only
-your usual income and expenses.
-
-Money you move to an account Actual doesn't track and back, such as a
-bank-bonus account or an account abroad, goes in **Untracked Accounts** in
-the same way. When a bonus comes back with it, split that transaction so the
-bonus is Interest & Rewards.
 
 ### Year summary
 
@@ -168,21 +138,8 @@ budgeted and spent, and how much you saved, up to the last month that has
 ended. If you haven't imported that month yet, stop at an earlier one with
 `--through 5`.
 
-Hidden groups are left out, as on the Budget page. Hide **Savings & Investing**
-there too, so that money you invest counts as saved instead of spent. The
-summary shows it as **Invested**.
-
-### New year
-
-Budgeted categories carry their balances from month to month, so an uneven
-month evens out over the year. To start a year from zero, click each one's
-balance on the Budget page and choose **Remove overspending rollover** in
-December, then **Rollover overspending** in January. Do it in that order,
-since each choice also applies to every later month. Leave the Pass-through
-categories rolling over.
-
-Then set each category's January budget and choose **Copy until year end** in
-its menu.
+Hidden groups are left out, as on the Budget page, except that what you put in
+**Savings & Investing** is shown as **Invested**.
 
 ## Upgrading
 
@@ -194,6 +151,5 @@ its menu.
 
 ## Development
 
-Node runs the TypeScript in `src/` directly. Run `make help` for the
-development commands, and `make check test` before committing. Tests use
-synthetic data only.
+[AGENTS.md](AGENTS.md) has the rules for changing code. Run
+`make help` for the development commands.

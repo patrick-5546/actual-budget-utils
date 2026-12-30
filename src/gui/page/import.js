@@ -95,6 +95,7 @@ const chosen = () => ({
     // Differences in case alone don't make a new name.
     payee: known.get(name.trim().toLowerCase()) ?? name,
     example: payee.description,
+    past: payee.status === 'past',
   })),
 });
 
@@ -247,8 +248,8 @@ const LABELS = {
   past: {
     label: 'From Actual',
     meaning:
-      'Your past transactions with this bank description have this payee. Changing it here only ' +
-      'names new transactions, so rename the payee in Actual instead.',
+      'Your past transactions with this bank description have this payee. To change it, rename ' +
+      'the payee in Actual, then click Continue.',
   },
   blank: {
     label: 'Left blank',
@@ -266,7 +267,7 @@ async function nameNewPayees() {
   );
   naming = found.payees.map((payee) => ({
     payee,
-    name: typed.get(payee.key) ?? payee.payee,
+    name: (payee.status === 'past' ? undefined : typed.get(payee.key)) ?? payee.payee,
   }));
   known = new Map(found.names.map((name) => [name.toLowerCase(), name]));
   if (naming.length === 0) {
@@ -280,6 +281,13 @@ async function nameNewPayees() {
 function showNames(llmProblem) {
   const rows = naming.map((entry) => {
     const { payee } = entry;
+    if (payee.status === 'past') {
+      return [
+        payee.description,
+        h('span', { className: 'fixed' }, entry.name),
+        h('span', { className: 'badge past' }, LABELS.past.label),
+      ];
+    }
     const input = h('input', {
       type: 'text',
       className: 'name',
@@ -292,8 +300,7 @@ function showNames(llmProblem) {
     const update = () => {
       entry.name = input.value;
       const name = input.value.trim().toLowerCase();
-      const isPast = payee.status === 'past' && name === payee.payee.toLowerCase();
-      const kind = !name ? 'blank' : isPast ? 'past' : known.has(name) ? 'existing' : 'new';
+      const kind = !name ? 'blank' : known.has(name) ? 'existing' : 'new';
       badge.className = `badge ${kind}`;
       badge.textContent = LABELS[kind].label;
     };
@@ -395,6 +402,12 @@ function previewRow(row) {
  * @param {string} [notice]
  */
 function renderPreview(preview, notice) {
+  // A payee renamed in Actual since the names were shown has its new name on going back.
+  const past = new Map(preview.past.map(({ key, payee }) => [key, payee]));
+  naming = naming.map(({ payee, name }) => {
+    const now = past.get(payee.key);
+    return now === undefined ? { payee, name } : { payee: { ...payee, payee: now }, name: now };
+  });
   const [added, matched, imported] = [
     count(preview, 'new'),
     count(preview, 'matched'),

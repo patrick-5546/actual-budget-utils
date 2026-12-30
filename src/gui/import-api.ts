@@ -39,9 +39,18 @@ const Files = z.object({
   since: z.iso.date().optional(),
   /** Names given to new payees, which importing saves. */
   names: z
-    .array(z.object({ key: z.string().min(1), payee: z.string(), example: z.string() }))
+    .array(
+      z.object({
+        key: z.string().min(1),
+        payee: z.string(),
+        example: z.string(),
+        /** The name came from the budget, so it follows a rename there. */
+        past: z.boolean().default(false),
+      }),
+    )
     .default([]),
 });
+type Names = z.infer<typeof Files>['names'];
 const Import = Files.extend({ version: z.string() });
 const Interest = z.object({
   account: z.string(),
@@ -65,6 +74,8 @@ export interface NewPayees {
 export interface Preview extends Pick<ImportResult, 'accounts'> {
   leftOut: ReadyImport['leftOut'];
   venmoNotes?: ReadyImport['venmoNotes'];
+  /** The new payees named from the budget, with their names as they are now. */
+  past: { key: string; payee: string }[];
   /** Differs whenever the import would do something else. */
   version: string;
 }
@@ -79,9 +90,14 @@ export interface RecordedInterest {
   balance: number;
 }
 
-function describe({ leftOut, venmoNotes }: ReadyImport, { accounts }: ImportResult): Preview {
+function describe(
+  { leftOut, venmoNotes }: ReadyImport,
+  { accounts }: ImportResult,
+  names: Names,
+): Preview {
   const version = createHash('sha256').update(JSON.stringify(accounts)).digest('hex');
-  return { accounts, leftOut, venmoNotes, version };
+  const past = names.flatMap((name) => (name.past ? [{ key: name.key, payee: name.payee }] : []));
+  return { accounts, leftOut, venmoNotes, past, version };
 }
 
 /** A name as typed, or the tidied bank description if it was left blank. */
@@ -105,6 +121,22 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
     const given = names.map(({ key, payee }) => [key, cleanName(key, payee)] as const);
     const payees = new Map([...given, ...payeeMap(payeesPath)]);
     return readImport(files, { config: loadConfig(), payees, since });
+  };
+
+  /** The names, with those from the budget as they are now. Needs an open budget. */
+  const upToDate = async (names: Names): Promise<Names> => {
+    const past = names.filter((name) => name.past);
+    if (past.length === 0) {
+      return names;
+    }
+    const budget = await budgetPayees();
+    const { named } = nameFromBudget(
+      past.map(({ key, example }) => ({ key, descriptions: [example] })),
+      budget,
+      namesInUse(payeeMap(payeesPath).values(), budget),
+    );
+    const now = new Map(named.map(({ key, payee }) => [key, payee]));
+    return names.map((name) => ({ ...name, payee: now.get(name.key) ?? name.payee }));
   };
 
   return {
@@ -150,8 +182,12 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
 
     /** What importing would do. */
     async preview(body: unknown): Promise<Preview> {
-      const ready = read(Files.parse(body));
-      return budgetJob(async () => describe(ready, await planImport(ready)));
+      const files = Files.parse(body);
+      return budgetJob(async () => {
+        const names = await upToDate(files.names);
+        const ready = read({ ...files, names });
+        return describe(ready, await planImport(ready), names);
+      });
     },
 
     /**
@@ -160,14 +196,15 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
      */
     async import(body: unknown): Promise<ImportOutcome> {
       const { version, ...files } = Import.parse(body);
-      const ready = read(files);
       return budgetJob(async () => {
-        const plan = describe(ready, await planImport(ready));
+        const names = await upToDate(files.names);
+        const ready = read({ ...files, names });
+        const plan = describe(ready, await planImport(ready), names);
         if (plan.version !== version) {
           return { changed: plan };
         }
         addPayees(
-          files.names.map(({ key, payee, example }) => ({
+          names.map(({ key, payee, example }) => ({
             key,
             payee: cleanName(key, payee),
             example,
@@ -194,7 +231,7 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
             interest.push({ account: due.account, months });
           }
         }
-        return { imported: describe(ready, result), interest };
+        return { imported: describe(ready, result, names), interest };
       });
     },
 

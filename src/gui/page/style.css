@@ -257,6 +257,13 @@ th {
   min-width: 12rem;
 }
 
+/* A name from Actual, in line with the text in the boxes. */
+.fixed {
+  display: block;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid transparent;
+}
+
 td small {
   display: block;
   color: var(--quiet);

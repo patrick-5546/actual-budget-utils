@@ -161,7 +161,7 @@ test("the budget's names show even when the LLM fails, and errors reach the page
     payeesPath,
     withLlm: () => Promise.reject(new Error('not signed in')),
   };
-  await withTestBudget({ accounts: ['Card'], categories: [] }, async ({ accounts }) => {
+  await withTestBudget({ accounts: ['Card'], categories: ['Interest'] }, async ({ accounts }) => {
     const past = { date: '2026-05-01', amount: -200, payee_name: 'Sparkle' };
     await api.addTransactions(accounts.get('Card') as string, [
       { ...past, imported_payee: 'WASHCO #3' },
@@ -177,6 +177,28 @@ test("the budget's names show even when the LLM fails, and errors reach the page
         ],
       );
       assert.deepEqual(names, ['Sparkle']);
+
+      // A payee renamed in Actual keeps matching, before the preview and after it.
+      const reviewed = payees.map(({ key, payee, description, status }) => ({
+        key,
+        payee,
+        example: description,
+        past: status === 'past',
+      }));
+      const chosen = { files: FILES, names: reviewed };
+      const rename = async (from: string, name: string) => {
+        const payee = (await api.getPayees()).find((p) => p.name === from);
+        await api.updatePayee(payee?.id as string, { name });
+      };
+      await rename('Sparkle', 'Sparkle Wash');
+      const preview = await call<Preview>('preview', chosen);
+      assert.equal(preview.accounts[0]?.rows[0]?.payee, 'Sparkle Wash');
+      assert.deepEqual(preview.past, [{ key: 'WASHCO', payee: 'Sparkle Wash' }]);
+      await rename('Sparkle Wash', 'Shiny');
+      const stale = await call<ImportOutcome>('import', { ...chosen, version: preview.version });
+      assert.ok('changed' in stale);
+      assert.equal(stale.changed.accounts[0]?.rows[0]?.payee, 'Shiny');
+
       const other = [{ name: 'Chase9999_Activity.csv', text: FILES[0]?.text }];
       assert.match(
         (await call('preview', { files: other })).error ?? '',

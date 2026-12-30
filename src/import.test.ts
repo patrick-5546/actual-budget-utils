@@ -55,11 +55,27 @@ test('readImport leaves out rows outside the dates, and repeats in overlapping f
     ready.accounts.map(([account, rows]) => [account, rows.map((p) => p.row.payee)]),
     [['Card', ['CORNER GROCERY']]],
   );
-  assert.deepEqual(ready.leftOut, [
-    ['before 2026-06-05', 1],
-    ['after 2026-06-11', 1],
-  ]);
+  assert.deepEqual(ready.leftOut, []);
+  assert.throws(
+    () => readImport([chase('1234', carWash)], { config, payees, since: '2026-06-05' }),
+    /no rows to import from 2026-06-05/,
+  );
   assert.deepEqual(touchedInterestAccounts(ready), [{ account: 'Card', category: 'Gifts' }]);
+});
+
+test('readImport says which moves between cash categories it left out', () => {
+  const cash = {
+    name: 'Individual Cash Account - 2026.csv',
+    text:
+      'Transaction date,Description,Type,Amount\n' +
+      '6/8/2026,Rainy day,Transfer,-10.00\n6/9/2026,Employer,Deposit,50.00\n',
+  };
+  const accounts = { 'wealthfront:Individual Cash Account': 'Cash' };
+  const ready = readImport([cash], { config: { ...config, accounts }, payees });
+  assert.equal(ready.accounts[0]?.[1].length, 1);
+  assert.deepEqual(ready.leftOut, [
+    ['Individual Cash Account - 2026.csv: moves inside one account (wealthfront:Rainy day)', 1],
+  ]);
 });
 
 test('Venmo notes are counted by the bank rows inside the dates', () => {

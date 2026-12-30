@@ -53,7 +53,7 @@ export interface ReadyImport {
   accounts: [account: string, rows: Pending[]][];
   config: AccountsConfig;
   payees: ReadonlyMap<string, string>;
-  /** Rows deliberately left out, by reason. */
+  /** Rows left out that may need a look, by reason. */
   leftOut: [reason: string, count: number][];
   /** How many of the bank's Venmo rows got a note, if there was a Venmo statement. */
   venmoNotes?: { noted: number; total: number };
@@ -98,12 +98,7 @@ export function readImport(
     }
     const ids = importedIds(parsed.rows);
     parsed.rows.forEach((row, i) => {
-      if (since && row.date < since) {
-        count(`before ${since}`);
-        return;
-      }
-      if (until && row.date > until) {
-        count(`after ${until}`);
+      if ((since && row.date < since) || (until && row.date > until)) {
         return;
       }
       const account = accounts[row.accountKey];
@@ -141,6 +136,10 @@ export function readImport(
     throw new Error(
       `Nothing imported; add these account keys to config/accounts.json: ${[...unknownKeys].join(', ')}`,
     );
+  }
+  if (byAccount.size === 0) {
+    const dates = [since && `from ${since}`, until && `through ${until}`].filter(Boolean);
+    throw new Error(['The files have no rows to import', ...dates].join(' '));
   }
 
   const order = (pending: Pending[]) => Math.min(...pending.map((p) => BANK_ORDER.indexOf(p.bank)));

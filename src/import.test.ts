@@ -68,7 +68,13 @@ test('an import does what its plan said, and importing again adds nothing', asyn
     async ({ accounts, categories }) => {
       const card = accounts.get('Card') as string;
       await api.addTransactions(card, [
-        { date: '2026-06-09', amount: -3000, payee_name: 'Grocer', notes: 'typed in' },
+        {
+          date: '2026-06-09',
+          amount: -3000,
+          payee_name: 'Grocer',
+          category: categories.get('Gifts'),
+          notes: 'typed in',
+        },
       ]);
       const ready = readImport([chase('1234', carWash, grocery), chase('5678', present)], {
         config,
@@ -95,11 +101,12 @@ test('an import does what its plan said, and importing again adds nothing', asyn
           date: '2026-06-10',
           amount: -3000,
           description: 'CORNER GROCERY',
-          payee: 'Corner Grocery',
+          payee: 'Grocer',
           transfer: false,
+          category: 'Gifts',
           notes: null,
           status: 'matched',
-          existing: { date: '2026-06-09', payee: 'Grocer', notes: 'typed in' },
+          existing: { date: '2026-06-09', notes: 'typed in' },
         },
       ]);
       assert.equal((await all()).length, 1, 'a plan changes nothing');
@@ -196,6 +203,9 @@ test("a plan shows what the budget's rules will do with new rows", async () => {
           '2026-12-31',
         )),
       ];
+      const again = (await planImport(ready)).accounts.flatMap((a) => a.rows);
+      const shown = (all: typeof rows) => all.map((r) => [r.payee, r.transfer, r.category]);
+      assert.deepEqual(shown(again), shown(rows), 'rows that are already in show the same');
       for (const row of rows) {
         const t = imported.find((i) => i.imported_payee === row.description);
         const p = payee.get(t?.payee ?? '');
@@ -205,4 +215,20 @@ test("a plan shows what the budget's rules will do with new rows", async () => {
       }
     },
   );
+});
+
+test('a plan shows a row that matches a transfer as that transfer', async () => {
+  await withTestBudget({ accounts: ['Card', 'Cash'], categories: [] }, async ({ accounts }) => {
+    const card = accounts.get('Card') as string;
+    const cash = (await api.getPayees()).find((p) => p.transfer_acct === accounts.get('Cash'));
+    await api.addTransactions(card, [{ date: '2026-06-10', amount: 4000, payee: cash?.id }], {
+      runTransfers: true,
+    });
+    const ready = readImport([chase('1234', '06/11/2026,06/12/2026,AUTOPAY,,Payment,40.00')], {
+      config: { ...config, categories: {}, statementInterest: {} },
+      payees,
+    });
+    const [row] = (await planImport(ready)).accounts[0]?.rows ?? [];
+    assert.deepEqual([row?.status, row?.payee, row?.transfer], ['matched', 'Cash', true]);
+  });
 });

@@ -181,10 +181,14 @@ export interface ImportedRow {
   amount: number;
   /** The bank's description. */
   description: string;
-  /** The payee's name, or the other account of a transfer. */
+  /**
+   * The payee's name, or the other account of a transfer. A plan has what the
+   * transaction will have: a matched one keeps its own, and rules can change a
+   * new one's.
+   */
   payee: string;
   transfer: boolean;
-  /** In a plan, the category a new row will get, if any. */
+  /** Only in a plan: the category the transaction will have, if any. */
   category?: string;
   notes: string | null;
   /**
@@ -194,7 +198,7 @@ export interface ImportedRow {
    */
   status: 'new' | 'matched' | 'imported';
   /** The transaction a matched row is linked to. */
-  existing?: { date: string; payee: string; notes: string | null };
+  existing?: { date: string; notes: string | null };
 }
 
 export interface ImportResult {
@@ -258,7 +262,7 @@ async function run(ready: ReadyImport, dryRun: boolean): Promise<ImportResult> {
   }
 
   const done: ImportResult = { accounts: [], categorized: 0 };
-  const preview = dryRun ? await rulePreview() : undefined;
+  const outcome = dryRun ? await outcomes() : undefined;
   for (const [account, pending] of ready.accounts) {
     const id = accountId(account);
     const transactions: NewTransaction[] = pending.map(
@@ -293,14 +297,19 @@ async function run(ready: ReadyImport, dryRun: boolean): Promise<ImportResult> {
     // Rows that aren't in here are new.
     const found = new Map(result.updatedPreview.map((p) => [p.transaction.imported_id, p]));
     const rows = pending.map((p) => importedRow(p, found.get(p.importedId), ready.payees));
-    if (preview) {
+    if (outcome) {
+      const saved = new Map(
+        (await api.getTransactions(id, '1900-01-01', '2100-12-31')).map((t) => [t.imported_id, t]),
+      );
       for (const [i, row] of rows.entries()) {
-        if (row.status === 'new') {
-          Object.assign(
-            row,
-            await preview(transactions[i] as NewTransaction, pending[i]?.category),
-          );
-        }
+        const { importedId, category } = pending[i] as Pending;
+        const match = found.get(importedId);
+        Object.assign(
+          row,
+          match
+            ? outcome.existing(match, saved.get(importedId))
+            : await outcome.new(transactions[i] as NewTransaction, category),
+        );
       }
     }
     done.accounts.push({ account, rows });
@@ -308,30 +317,54 @@ async function run(ready: ReadyImport, dryRun: boolean): Promise<ImportResult> {
   return done;
 }
 
-/** Finds what a new row's payee and category will be once the budget's rules have run. */
-async function rulePreview() {
-  const payees = await api.getPayees();
-  const payeeById = new Map(payees.map((p) => [p.id, p]));
+type Outcome = Partial<Pick<ImportedRow, 'payee' | 'transfer' | 'category'>>;
+
+/** The payee and category ids of a transaction. */
+interface Ids {
+  payee?: string | null;
+  category?: string | null;
+}
+
+/** Finds the payee and category that rows' transactions will have after an import. */
+async function outcomes() {
+  const payees = new Map((await api.getPayees()).map((p) => [p.id, p]));
   const payeeIds = new Map(
-    payees.filter((p) => !p.transfer_acct).map((p) => [p.name.toLowerCase(), p.id]),
+    [...payees.values()].filter((p) => !p.transfer_acct).map((p) => [p.name.toLowerCase(), p.id]),
   );
   const accountNames = new Map((await api.getAccounts()).map((a) => [a.id, a.name]));
   const categoryNames = new Map((await api.getCategories()).map((c) => [c.id, c.name]));
-  return async (
-    { payee_name, ...transaction }: NewTransaction,
-    fixedCategory: string | undefined,
-  ): Promise<Partial<ImportedRow>> => {
-    // A payee that the import has yet to create matches no rule on payees.
-    const payee =
-      transaction.payee ?? payeeIds.get(payee_name?.toLowerCase() ?? '') ?? 'not created yet';
-    const result = await runRules({ category: null, ...transaction, payee });
-    const changed = result.payee === payee ? undefined : payeeById.get(result.payee ?? '');
-    const other = payeeById.get(result.payee ?? '')?.transfer_acct;
-    if (other) {
-      return { payee: accountNames.get(other), transfer: true };
+
+  const describe = (ids: Ids, fixedCategory?: string): Outcome => {
+    // The import has yet to create a payee that isn't here, so the row's name stands.
+    const payee = payees.get(ids.payee ?? '');
+    if (payee?.transfer_acct) {
+      return { payee: accountNames.get(payee.transfer_acct), transfer: true };
     }
-    const category = fixedCategory ?? categoryNames.get(result.category ?? '');
-    return { ...(changed ? { payee: changed.name } : {}), ...(category ? { category } : {}) };
+    const category = fixedCategory ?? categoryNames.get(ids.category ?? '');
+    return { ...(payee ? { payee: payee.name } : {}), ...(category ? { category } : {}) };
+  };
+
+  return {
+    /** For a new row: what the budget's rules make of it. */
+    async new(
+      { payee_name, ...transaction }: NewTransaction,
+      fixedCategory: string | undefined,
+    ): Promise<Outcome> {
+      // A payee that the import has yet to create matches no rule on payees.
+      const payee =
+        transaction.payee ?? payeeIds.get(payee_name?.toLowerCase() ?? '') ?? 'not created yet';
+      return describe(await runRules({ category: null, ...transaction, payee }), fixedCategory);
+    },
+
+    /** For any other row: its transaction's own, filled in from the row where it has none. */
+    existing(match: Found, saved: Ids | undefined): Outcome {
+      const own = ((match.existing || saved) ?? {}) as Ids;
+      const added: Ids = match.ignored ? {} : match.transaction;
+      return describe({
+        payee: own.payee || added.payee,
+        category: own.category || added.category,
+      });
+    },
   };
 }
 
@@ -346,7 +379,6 @@ function importedRow(
     | {
         date: string;
         imported_id?: string | null;
-        payee_name?: string | null;
         notes?: string | null;
       }
     | undefined;
@@ -359,15 +391,7 @@ function importedRow(
     transfer: transferTo !== undefined,
     notes,
     status: !found ? 'new' : existing ? 'matched' : 'imported',
-    ...(existing
-      ? {
-          existing: {
-            date: existing.date,
-            payee: existing.payee_name ?? '',
-            notes: existing.notes ?? null,
-          },
-        }
-      : {}),
+    ...(existing ? { existing: { date: existing.date, notes: existing.notes ?? null } } : {}),
   };
 }
 

@@ -327,10 +327,9 @@ const count = (/** @type {Preview} */ { accounts }, /** @type {ImportedRow['stat
 
 /** @param {ImportedRow} row */
 function previewRow(row) {
-  const details = [
-    row.existing && `Links to ${row.existing.payee || 'no payee'} on ${row.existing.date}`,
-    row.notes,
-  ].filter((text) => text !== undefined && text !== null);
+  const details = [row.existing && `In the budget on ${row.existing.date}`, row.notes].filter(
+    (text) => text !== undefined && text !== null,
+  );
   return h(
     'tr',
     { className: row.status },
@@ -404,8 +403,9 @@ function renderPreview(preview, notice) {
     h(
       'p',
       {},
-      'Matched rows link to a transaction that is already in the budget. ' +
-        'New rows without a category are for you or the LLM to categorize afterwards.',
+      'Matched rows link to a transaction that is already in the budget, which keeps its own ' +
+        'payee and category. New rows without a category are for you or the LLM to categorize ' +
+        'afterwards.',
     ),
     ...(pairs
       ? [

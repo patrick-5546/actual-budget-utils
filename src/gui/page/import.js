@@ -493,8 +493,8 @@ function renderPreview(preview, notice) {
           h(
             'p',
             {},
-            'A transfer between two of these accounts can show as new in both, and as a ' +
-              'transfer in only one. Importing adds it once.',
+            'A payment between two of these accounts can show as New under both, and one side may ' +
+              'not say "Transfer" yet. Importing adds it once.',
           ),
         ]
       : []),

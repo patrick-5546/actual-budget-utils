@@ -260,11 +260,13 @@ const LABELS = {
 async function nameNewPayees() {
   /** @type {NewPayees} */
   const found = await call('payees', { ...chosen(), names: [] });
-  // Going back to the files and on again keeps what was typed.
-  const typed = new Map(naming.map(({ payee, name }) => [payee.key, name]));
+  // Going back to the files and on again keeps what was typed, but not old suggestions.
+  const typed = new Map(
+    naming.flatMap(({ payee, name }) => (name === payee.payee ? [] : [[payee.key, name]])),
+  );
   naming = found.payees.map((payee) => ({
     payee,
-    name: typed.get(payee.key) || payee.payee,
+    name: typed.get(payee.key) ?? payee.payee,
   }));
   known = new Map(found.names.map((name) => [name.toLowerCase(), name]));
   if (naming.length === 0) {

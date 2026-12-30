@@ -1,9 +1,14 @@
 import { withBudget } from '../actual/client.ts';
 import { defaultLlmProvider, type LlmProvider, loadCategoryHints } from '../config.ts';
-import { findUncategorized, GUESS_TAG, guessCategories, saveCategories } from '../guesses.ts';
 import { withLlm } from '../llm/llm.ts';
 import { formatCents } from '../util/money.ts';
 import { facts, print, styled, table } from '../util/output.ts';
+import {
+  findUncategorized,
+  GUESS_TAG,
+  guessCategories,
+  saveCategories,
+} from '../workflow/category-guesses.ts';
 
 /**
  * Guess the categories that rules left out, save them and tag them #ai-guess,

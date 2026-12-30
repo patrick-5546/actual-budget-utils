@@ -1,6 +1,7 @@
 import { withBudget } from '../actual/client.ts';
 import { defaultLlmProvider, type LlmProvider } from '../config.ts';
 import { withLlm } from '../llm/llm.ts';
+import { facts, print, styled, table } from '../util/output.ts';
 import {
   budgetPayees,
   guessPayees,
@@ -9,9 +10,8 @@ import {
   namesInUse,
   type PayeeGuess,
   unnamedPayees,
-} from '../payee-guesses.ts';
-import { addPayees, payeeRows } from '../payees.ts';
-import { facts, print, styled, table } from '../util/output.ts';
+} from '../workflow/payee-guesses.ts';
+import { addPayees, payeeRows } from '../workflow/payees.ts';
 import { readBankFiles } from './import.ts';
 
 const CHECK: Record<PayeeGuess['status'], string> = {

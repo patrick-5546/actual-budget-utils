@@ -1,8 +1,8 @@
 import * as api from '@actual-app/api';
+import type { Llm } from '../llm/llm.ts';
+import { inBatches } from '../util/batches.ts';
 import type { ReadyImport } from './import.ts';
-import type { Llm } from './llm/llm.ts';
 import { payeeKey } from './payees.ts';
-import { inBatches } from './util/batches.ts';
 
 /** One question names this many, so one business gets one name; with many more, LLMs skip some. */
 const GROUP = 200;

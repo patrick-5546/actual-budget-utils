@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as api from '@actual-app/api';
-import { withTestBudget } from './actual/test-budget.ts';
+import { withTestBudget } from '../actual/test-budget.ts';
+import { Llm } from '../llm/llm.ts';
 import { readImport } from './import.ts';
-import { Llm } from './llm/llm.ts';
 import {
   budgetPayees,
   guessPayees,

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AccountsConfig } from '../config.ts';
+import type { Llm } from '../llm/llm.ts';
+import { parseCents } from '../util/money.ts';
 import {
   applyImport,
   ImportError,
@@ -9,9 +11,8 @@ import {
   type ReadyImport,
   readImport,
   touchedInterestAccounts,
-} from '../import.ts';
-import { addInterest, interestDue } from '../interest.ts';
-import type { Llm } from '../llm/llm.ts';
+} from '../workflow/import.ts';
+import { addInterest, interestDue } from '../workflow/interest.ts';
 import {
   budgetPayees,
   guessPayees,
@@ -20,9 +21,8 @@ import {
   namesInUse,
   type PayeeGuess,
   unnamedPayees,
-} from '../payee-guesses.ts';
-import { addPayees, payeeMap, payeeRows, titleCase } from '../payees.ts';
-import { parseCents } from '../util/money.ts';
+} from '../workflow/payee-guesses.ts';
+import { addPayees, payeeMap, payeeRows, titleCase } from '../workflow/payees.ts';
 
 /** What the page's calls work with. */
 export interface GuiContext {

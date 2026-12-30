@@ -3,6 +3,9 @@ import { basename } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { withBudget } from '../actual/client.ts';
 import { loadAccountsConfig } from '../config.ts';
+import { csvFilesIn } from '../util/csv.ts';
+import { formatCents, parseCents } from '../util/money.ts';
+import { countCell, countLines, facts, print, table } from '../util/output.ts';
 import {
   applyImport,
   ImportError,
@@ -12,13 +15,10 @@ import {
   type ReadyImport,
   readImport,
   touchedInterestAccounts,
-} from '../import.ts';
-import { addInterest, type InterestAccount, interestDue } from '../interest.ts';
-import { unnamedPayees } from '../payee-guesses.ts';
-import { payeeMap } from '../payees.ts';
-import { csvFilesIn } from '../util/csv.ts';
-import { formatCents, parseCents } from '../util/money.ts';
-import { countCell, countLines, facts, print, table } from '../util/output.ts';
+} from '../workflow/import.ts';
+import { addInterest, type InterestAccount, interestDue } from '../workflow/interest.ts';
+import { unnamedPayees } from '../workflow/payee-guesses.ts';
+import { payeeMap } from '../workflow/payees.ts';
 
 /** Read the bank CSV files in `paths`, using config/. */
 export function readBankFiles(

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as api from '@actual-app/api';
-import { withTestBudget } from './actual/test-budget.ts';
+import { withTestBudget } from '../actual/test-budget.ts';
 import { addInterest, interestDue, monthsWithoutInterest } from './interest.ts';
 
 test('finished months without interest, across a year end', () => {

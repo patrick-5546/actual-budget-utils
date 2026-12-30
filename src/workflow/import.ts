@@ -1,17 +1,17 @@
 import * as api from '@actual-app/api';
-import { runRules } from './actual/rules.ts';
-import { type BankId, type BankRow, importedIds, parseBankFile } from './banks/banks.ts';
+import { runRules } from '../actual/rules.ts';
+import { type BankId, type BankRow, importedIds, parseBankFile } from '../banks/banks.ts';
 import {
   applyVenmoNotes,
   isVenmoStatement,
   parseVenmoStatement,
   type VenmoRow,
   venmoBankNotes,
-} from './banks/venmo.ts';
-import type { AccountsConfig } from './config.ts';
+} from '../banks/venmo.ts';
+import type { AccountsConfig } from '../config.ts';
+import { parseCsv } from '../util/csv.ts';
 import type { InterestAccount } from './interest.ts';
 import { payeeName } from './payees.ts';
-import { parseCsv } from './util/csv.ts';
 
 type NewTransaction = Parameters<typeof api.importTransactions>[1][number];
 

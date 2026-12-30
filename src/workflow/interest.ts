@@ -1,5 +1,5 @@
 import * as api from '@actual-app/api';
-import { monthEnd, monthOf, nextMonth } from './util/dates.ts';
+import { monthEnd, monthOf, nextMonth } from '../util/dates.ts';
 
 /** The months from `first` up to, not including, `current` that have no interest recorded. */
 export function monthsWithoutInterest(

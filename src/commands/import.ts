@@ -12,9 +12,8 @@ import {
 } from '../banks/venmo.ts';
 import { loadAccountsConfig } from '../config.ts';
 import { addStatementInterest } from '../interest.ts';
-import { csvFilesIn } from '../migration/sources.ts';
 import { payeeMap, payeeName } from '../payees.ts';
-import { parseCsv } from '../util/csv.ts';
+import { csvFilesIn, parseCsv } from '../util/csv.ts';
 import { type Cell, countCell, countLines, facts, print, table } from '../util/output.ts';
 
 type NewTransaction = Parameters<typeof api.importTransactions>[1][number];

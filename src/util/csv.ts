@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { parse } from 'csv-parse/sync';
-import { stringify } from 'csv-stringify/sync';
 
 export interface CsvTable {
   header: string[];
@@ -34,14 +33,6 @@ export function parseCsv(text: string): CsvTable {
   return { header, rows };
 }
 
-/** Serialize records to CSV with the given column order. */
-export function toCsv(
-  rows: readonly Record<string, unknown>[],
-  columns: readonly string[],
-): string {
-  return stringify(rows as Record<string, unknown>[], { header: true, columns: [...columns] });
-}
-
 /** A CSV record with the given columns. */
 export type CsvRecord<Columns extends readonly string[]> = Record<Columns[number], string>;
 
@@ -61,12 +52,14 @@ export function readCsvFile<Columns extends readonly string[]>(
   return rows as CsvRecord<Columns>[];
 }
 
-/** Write a private CSV file (owner-only permissions). */
-export function writeCsvFile(
-  path: string,
-  rows: readonly Record<string, unknown>[],
-  columns: readonly string[],
-): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, toCsv(rows, columns), { mode: 0o600 });
+/** The CSV files in `paths`, expanding folders (not recursively). */
+export function csvFilesIn(paths: readonly string[]): string[] {
+  return paths.flatMap((path) =>
+    statSync(path).isDirectory()
+      ? readdirSync(path)
+          .filter((name) => /\.csv$/i.test(name))
+          .sort()
+          .map((name) => join(path, name))
+      : [path],
+  );
 }

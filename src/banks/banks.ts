@@ -10,7 +10,7 @@ export type BankId = 'chase' | 'capitalone' | 'bmo' | 'citi' | 'bilt' | 'wealthf
 export interface BankRow {
   /** `<bank>` or `<bank>:<id>`; mapped to an Actual account by config/accounts.json. */
   accountKey: string;
-  /** ISO date: the transaction date, as Firefly imported it. */
+  /** ISO date: the transaction date, not the posted date. */
   date: string;
   /** Signed cents: negative is money leaving the account. */
   amount: number;

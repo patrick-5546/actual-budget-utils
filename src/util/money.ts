@@ -6,8 +6,8 @@
 
 /**
  * Parse a decimal amount such as `1,234.56`, `-12.5`, `$3.00`, `(4.00)` or
- * Firefly's `12.500000000000` to signed integer cents, rounding half away from
- * zero at the cent.
+ * `12.500000000000` to signed integer cents, rounding half away from zero at
+ * the cent.
  */
 export function parseCents(value: string): number {
   let body = value.trim().replace(/[$,\s]/g, '');

@@ -5,7 +5,7 @@ import * as api from '@actual-app/api';
 import { actualEnv, CACHE_DIR } from '../config.ts';
 import { postponeUpload } from './upload.ts';
 
-/** Where the server budget and the local migration rehearsals are cached. */
+/** Where the server budget is cached, and where local-only test budgets live. */
 export const SERVER_CACHE_DIR = join(CACHE_DIR, 'server');
 export const LOCAL_CACHE_DIR = join(CACHE_DIR, 'local');
 
@@ -40,16 +40,11 @@ function privateDir(path: string): string {
   return path;
 }
 
-/** Start the API for local-only rehearsal budgets (nothing reaches the server). */
-export async function initLocal(): Promise<void> {
-  await api.init({ dataDir: privateDir(LOCAL_CACHE_DIR), verbose: false });
-}
-
 /**
  * Open the budget, run `fn`, then sync (server) and always shut down.
  * The server budget is the one in `ACTUAL_SYNC_ID`, logged in with the
- * budget-scoped API key and decrypted with `ACTUAL_KEY`; a local target is a
- * rehearsal budget that only exists in `.cache/local`.
+ * budget-scoped API key and decrypted with `ACTUAL_KEY`; a local target only
+ * exists in `.cache/local`, and nothing done to it reaches the server.
  */
 export async function withBudget<T>(target: Target, fn: () => Promise<T>): Promise<T> {
   if (target.kind === 'server') {
@@ -62,7 +57,7 @@ export async function withBudget<T>(target: Target, fn: () => Promise<T>): Promi
       verbose: false,
     });
   } else {
-    await initLocal();
+    await api.init({ dataDir: privateDir(LOCAL_CACHE_DIR), verbose: false });
   }
   try {
     if (target.kind === 'server') {

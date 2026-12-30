@@ -4,7 +4,6 @@ import { z } from 'zod';
 
 export const REPO_ROOT = join(import.meta.dirname, '..');
 export const CONFIG_DIR = join(REPO_ROOT, 'config');
-export const MIGRATION_DIR = join(REPO_ROOT, 'migration');
 /** Local copies of the budget, decrypted: gitignored and private (0700). */
 export const CACHE_DIR = join(REPO_ROOT, '.cache');
 export const ACCOUNTS_CONFIG_PATH = join(CONFIG_DIR, 'accounts.json');
@@ -45,16 +44,6 @@ export type ActualEnv = z.infer<typeof ActualEnv>;
 
 export function actualEnv(): ActualEnv {
   return parseEnv(ActualEnv, 'the Actual server');
-}
-
-const FireflyEnv = z.object({
-  FIREFLY_III_URL: z.url(),
-  FIREFLY_III_PAT: z.string().min(1),
-});
-export type FireflyEnv = z.infer<typeof FireflyEnv>;
-
-export function fireflyEnv(): FireflyEnv {
-  return parseEnv(FireflyEnv, 'the Firefly III migration');
 }
 
 /**

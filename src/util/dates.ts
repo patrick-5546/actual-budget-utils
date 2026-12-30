@@ -1,4 +1,4 @@
-/** Date formats that bank exports use, in PHP notation as Firefly's importer named them. */
+/** Date formats that bank exports use, in PHP notation. */
 export type DateFormat = 'Y-m-d' | 'n/j/Y';
 
 const PATTERNS: Record<DateFormat, RegExp> = {

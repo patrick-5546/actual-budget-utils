@@ -1,10 +1,9 @@
 # actual-budget-utils
 
-Scripts for a self-hosted [Actual Budget](https://actualbudget.org/): a
-one-time migration of the Firefly III history, a bank CSV importer, LLM
-category guessing, and a yearly budget summary. They use the official
-[`@actual-app/api`](https://actualbudget.org/docs/api/) package, which works
-on a local, decrypted copy of the budget and syncs it with the server.
+Scripts for a self-hosted [Actual Budget](https://actualbudget.org/): a bank
+CSV importer, LLM category guessing, and a yearly budget summary. They use the
+official [`@actual-app/api`](https://actualbudget.org/docs/api/) package, which
+works on a local, decrypted copy of the budget and syncs it with the server.
 
 ## Setup
 
@@ -16,21 +15,20 @@ node src/cli.ts doctor                   # checks the settings below
 
 ### `.env`
 
-| Variable                             | What it is                                                                            |
-| ------------------------------------ | ------------------------------------------------------------------------------------- |
-| `ACTUAL_SERVER_URL`                  | The Actual server's URL.                                                              |
-| `ACTUAL_API`                         | A budget-scoped API key: in the budget, **Settings → General → Security → API keys**. |
-| `ACTUAL_KEY`                         | The budget's end-to-end encryption password. Keep a copy in a password manager.       |
-| `ACTUAL_SYNC_ID`                     | The budget's sync ID: **Settings → Show advanced settings → Sync ID**.                |
-| `FIREFLY_III_URL`, `FIREFLY_III_PAT` | Only for the one-time migration.                                                      |
+| Variable            | What it is                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `ACTUAL_SERVER_URL` | The Actual server's URL.                                                              |
+| `ACTUAL_API`        | A budget-scoped API key: in the budget, **Settings → General → Security → API keys**. |
+| `ACTUAL_KEY`        | The budget's end-to-end encryption password. Keep a copy in a password manager.       |
+| `ACTUAL_SYNC_ID`    | The budget's sync ID: **Settings → Show advanced settings → Sync ID**.                |
 
-The LLM commands use the signed-in [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)
+`guess-categories` uses the signed-in [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)
 account.
 
 ### Private configuration
 
 Everything under `config/` except the `*.example.*` files is gitignored, as
-is `migration/`; none of it may be committed.
+is `migration/` (old Firefly III data); none of it may be committed.
 
 - `config/accounts.json` maps each bank file's account key to an Actual
   account. Keys are `<bank>` or `<bank>:<id>`, where the id is a card's last
@@ -43,19 +41,9 @@ is `migration/`; none of it may be committed.
   given, whatever the rules say, e.g. an authorized user's card whose
   charges are all gifts.
 - `config/payees.csv` names payees: each row maps a payee key (the bank
-  description without store numbers and codes) to the payee name. Edit the
-  `payee` column freely; the importer uses it. The migration creates a rule
-  for each payee whose history is mostly one category, so a distinct payee
-  name (e.g. "PayPal Rewards" for PayPal's cash-back deposits) also
-  categorizes that payee's new transactions.
-- `config/category_hints.md` is free-form guidance for the LLM commands.
-- `config/migration.json` drives the migration (accounts, category groups,
-  the cutoff date, raw files). `categoryByPayee` splits a Firefly category
-  into several by payee, e.g. Firefly's one Income into Salary, Interest &
-  Rewards and Other Income. `budgetType` picks Actual's envelope or tracking
-  budgeting, and `rolloverFrom` the month from which the categories with a
-  budget carry their balance forward, so quiet months make room for annual
-  bills.
+  description without store numbers and codes) to the payee name. A key
+  that isn't listed is used as the name, in title case.
+- `config/category_hints.md` is free-form guidance for `guess-categories`.
 
 ## Monthly workflow
 
@@ -162,69 +150,6 @@ categories rolling over.
 
 Then set each category's January budget and choose **Copy until year end** in
 its menu.
-
-## Migration from Firefly III (one time)
-
-The migration is re-runnable: every step reads the Firefly snapshot and the
-review files and writes nothing to Firefly.
-
-```sh
-node src/cli.ts firefly export            # read-only snapshot of Firefly
-node src/cli.ts migrate suggest           # review files, with LLM suggestions
-# review the three files below
-node src/cli.ts migrate build --local     # rehearsal budget, verified
-node src/cli.ts migrate build --server --yes
-```
-
-`migrate suggest` keeps your edits when re-run and only fills in new rows.
-It also rewrites each file's first column, which says why a row needs you,
-and sorts those rows to the top:
-
-- `migration/review/transfers.csv`: Firefly's two-sided transfers paired
-  into linked Actual transfers (money leaving a cash account that arrives in
-  another account with the same amount within `transferWindowDays`). Set
-  `link` to `no` to unpair a row, or add a row with `link` = `yes` to pair
-  two transactions by hand. `check` names an unpaired same-amount move in
-  another account that could be the pair's real other half.
-- `migration/review/categories.csv`: Firefly's workarounds (the unpaired
-  `Transfers` rows, withdrawals filed under `Income`, uncategorized rows).
-  Set `decision` to a category, `transfer:<account>` for an account Firefly
-  didn't have, or `uncategorized`. `review` is `decide` for rows without a
-  category and `check` for the LLM's suggestions, biggest amounts first; it's
-  blank once you've changed the decision. To recategorize any other
-  transaction, add a row with its `id` (`ff:<Firefly journal id>`) and a
-  `decision`; `migrate suggest` fills in the other columns. A decision such
-  as `Salary 188.80; Discretionary 188.80` splits the transaction; the
-  unsigned amounts must add up to its amount.
-- `config/payees.csv`: payee names. `rule` is the category that the
-  migration's rule for the name sets, and `count` is how many transactions
-  show the name; keys only seen on transfers sit at the bottom. `check` flags
-  a key whose name keeps it from getting the right rule: rename the key to
-  give it its own rule, but only if that rule should apply going forward.
-
-Venmo statements in the folders listed under `venmoStatements` in
-`config/migration.json` add their notes to the bank's Venmo rows. When a
-row's notes change, `migrate suggest` asks about it again, unless you have
-already changed its decision.
-
-`migrate build --local` writes a budget that only exists in `.cache/local`,
-and both builds finish with `migrate verify`'s checks: every account, month,
-category, transfer and budget amount against the dataset, and every account
-against Firefly. It also prints each account's balance on the cutoff, with
-the balance the raw bank files imply, to compare with your statements.
-`--server` only loads into a budget with no accounts yet. `migrate budgets`
-re-applies the budget type, monthly amounts and rollover flags to a loaded
-budget, e.g. after changing `budgetType`, since Actual keeps each type's
-amounts separately.
-
-After the server build, import your past bank CSVs once, up to the cutoff
-(`node src/cli.ts import --until <cutoff> --dry-run <files>`, then without
-`--dry-run`). Rows that match the migrated history just gain an import id; the
-few new ones are transactions Firefly's importer dropped, such as identical
-purchases on the same day, and `migrate verify` then reports exactly those.
-Leave out Wealthfront's files: the migration already took what it needs from
-the all-time file, and Firefly's own ids on a few 2024 rows keep them from
-matching, so they would come in twice.
 
 ## Upgrading
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatCents, parseCents } from './money.ts';
 
-test('parseCents handles bank and Firefly formats', () => {
+test('parseCents handles bank formats', () => {
   assert.equal(parseCents('12.34'), 1234);
   assert.equal(parseCents('-12.5'), -1250);
   assert.equal(parseCents('1,234.56'), 123456);

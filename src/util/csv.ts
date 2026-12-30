@@ -33,6 +33,13 @@ export function parseCsv(text: string): CsvTable {
   return { header, rows };
 }
 
+/** One line of CSV, without its line ending. */
+export function csvLine(cells: readonly string[]): string {
+  return cells
+    .map((cell) => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell))
+    .join(',');
+}
+
 /** A CSV record with the given columns. */
 export type CsvRecord<Columns extends readonly string[]> = Record<Columns[number], string>;
 

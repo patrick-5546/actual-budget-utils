@@ -3,6 +3,7 @@ import { styleText } from 'node:util';
 import { Command, Option } from 'commander';
 import { doctor } from './commands/doctor.ts';
 import { guessAndSaveCategories } from './commands/guess-categories.ts';
+import { guessAndSavePayees } from './commands/guess-payees.ts';
 import { importFiles } from './commands/import.ts';
 import { printYearSummary } from './commands/year-summary.ts';
 import { LLM_PROVIDERS } from './config.ts';
@@ -11,10 +12,28 @@ const program = new Command('actual-utils')
   .description('Import, categorize and summarize transactions in Actual Budget.')
   .showHelpAfterError();
 
+const llmOption = () =>
+  new Option('--llm <name>', 'instead of the one LLM in .env picks').choices(LLM_PROVIDERS);
+const MODEL_OPTION = [
+  '--model <id>',
+  "instead of the LLM's default; its /model command lists them",
+] as const;
+
 program
   .command('doctor')
   .description('check .env, the server and API versions, and that the budget decrypts')
   .action(doctor);
+
+program
+  .command('guess-payees')
+  .description('ask an LLM to name the payees that config/payees.csv lacks, before an import')
+  .argument('<paths...>', 'CSV files or folders')
+  .option('--since <date>', 'ignore rows dated before YYYY-MM-DD')
+  .option('--until <date>', 'ignore rows dated after YYYY-MM-DD')
+  .addOption(llmOption())
+  .option(...MODEL_OPTION)
+  .option('--dry-run', 'print the guesses without changing config/payees.csv')
+  .action(guessAndSavePayees);
 
 program
   .command('import')
@@ -29,10 +48,8 @@ program
   .command('guess-categories')
   .description('ask an LLM to categorize uncategorized transactions, tagged #ai-guess for review')
   .option('--since <date>', 'only transactions from YYYY-MM-DD on')
-  .addOption(
-    new Option('--llm <name>', 'instead of the one LLM in .env picks').choices(LLM_PROVIDERS),
-  )
-  .option('--model <id>', "instead of the LLM's default; its /model command lists them")
+  .addOption(llmOption())
+  .option(...MODEL_OPTION)
   .option('--dry-run', 'print the guesses without changing anything')
   .action(guessAndSaveCategories);
 

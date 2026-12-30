@@ -14,16 +14,17 @@ import {
   touchedInterestAccounts,
 } from '../import.ts';
 import { addInterest, type InterestAccount, interestDue } from '../interest.ts';
+import { unnamedPayees } from '../payee-guesses.ts';
 import { payeeMap } from '../payees.ts';
 import { csvFilesIn } from '../util/csv.ts';
 import { formatCents, parseCents } from '../util/money.ts';
 import { countCell, countLines, facts, print, table } from '../util/output.ts';
 
-/** Import bank CSV files into the budget (or, with dryRun, report what would change). */
-export async function importFiles(
-  paths: string[],
-  options: { dryRun?: boolean; since?: string; until?: string },
-): Promise<void> {
+/** Read the bank CSV files in `paths`, using config/. */
+export function readBankFiles(
+  paths: readonly string[],
+  options: { since?: string; until?: string },
+): ReadyImport {
   for (const [flag, value] of [
     ['--since', options.since],
     ['--until', options.until],
@@ -32,7 +33,7 @@ export async function importFiles(
       throw new Error(`${flag} must be a YYYY-MM-DD date, not ${value}`);
     }
   }
-  const ready = readImport(
+  return readImport(
     csvFilesIn(paths).map((path) => ({ name: basename(path), text: readFileSync(path, 'utf8') })),
     {
       config: loadAccountsConfig(),
@@ -41,6 +42,14 @@ export async function importFiles(
       until: options.until,
     },
   );
+}
+
+/** Import bank CSV files into the budget (or, with dryRun, report what would change). */
+export async function importFiles(
+  paths: string[],
+  options: { dryRun?: boolean; since?: string; until?: string },
+): Promise<void> {
+  const ready = readBankFiles(paths, options);
   await withBudget(async () => {
     print(options.dryRun ? 'Dry run: nothing will change.' : 'Importing…');
     try {
@@ -65,7 +74,9 @@ export async function importFiles(
   });
 }
 
-function printResult({ venmoNotes, leftOut }: ReadyImport, result: ImportResult): void {
+function printResult(ready: ReadyImport, result: ImportResult): void {
+  const { venmoNotes, leftOut } = ready;
+  const unnamed = unnamedPayees(ready).length;
   const count = (rows: readonly ImportedRow[], status: ImportedRow['status']) =>
     rows.filter((row) => row.status === status).length;
   const all = result.accounts.flatMap(({ rows }) => rows);
@@ -98,6 +109,12 @@ function printResult({ venmoNotes, leftOut }: ReadyImport, result: ImportResult)
       [
         'Venmo notes',
         venmoNotes ? `${venmoNotes.copied} of ${venmoNotes.total} copied onto bank rows` : [],
+      ],
+      [
+        'Payees',
+        unnamed > 0
+          ? `${unnamed} without a name in config/payees.csv; guess-payees can add them before an import`
+          : [],
       ],
       ['Left out', countLines(leftOut)],
     ]),

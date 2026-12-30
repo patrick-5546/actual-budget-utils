@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { payeeKey, titleCase } from './payees.ts';
+import { addPayees, payeeKey, payeeMap, titleCase } from './payees.ts';
 
 test('payeeKey drops store numbers, codes and what follows them', () => {
   assert.equal(payeeKey('STARBUCKS #123 SEATTLE WA'), 'STARBUCKS');
@@ -19,4 +22,37 @@ test('payeeKey drops store numbers, codes and what follows them', () => {
 test('titleCase', () => {
   assert.equal(titleCase('PUGET SOUND ENERGY INC'), 'Puget Sound Energy Inc');
   assert.equal(titleCase('venmo-payment'), 'Venmo-Payment');
+});
+
+test('addPayees adds rows at the top and leaves the rest as it is', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'actual-utils-test-'));
+  try {
+    const add = (path: string, ...keys: string[]) =>
+      addPayees(
+        keys.map((key) => ({ key, payee: `${key}, Inc`, check: 'guess', example: `"${key}" #1` })),
+        path,
+      );
+    const fresh = join(folder, 'fresh.csv');
+    assert.equal(add(fresh, 'A'), 1);
+    assert.equal(
+      readFileSync(fresh, 'utf8'),
+      'check,key,payee,example\nguess,A,"A, Inc","""A"" #1"\n',
+    );
+
+    // Other columns, Windows line endings, a blank name, and a link to the real file.
+    const old = 'KEEP,"as, is",, x \r\nBLANK,,,\r\n';
+    const file = join(folder, 'file.csv');
+    const link = join(folder, 'link.csv');
+    writeFileSync(file, `key,payee,rule,check\r\n${old}`);
+    symlinkSync(file, link);
+    assert.equal(add(link, 'BLANK', 'B', 'KEEP', 'C'), 2);
+    assert.equal(add(link, 'B'), 0);
+    assert.equal(
+      readFileSync(file, 'utf8'),
+      `key,payee,rule,check\r\nB,"B, Inc",,guess\r\nC,"C, Inc",,guess\r\n${old}`,
+    );
+    assert.deepEqual([...payeeMap(link).keys()], ['B', 'C', 'KEEP']);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });

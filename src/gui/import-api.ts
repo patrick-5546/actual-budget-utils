@@ -50,7 +50,7 @@ const Interest = z.object({
 });
 
 export interface PayeeToName extends PayeeGuess {
-  /** The name if it's left blank: the tidied bank text. */
+  /** The name if it's left blank: the tidied bank description. */
   fallback: string;
 }
 
@@ -84,7 +84,7 @@ function describe({ leftOut, venmoNotes }: ReadyImport, { accounts }: ImportResu
   return { accounts, leftOut, venmoNotes, version };
 }
 
-/** A name as typed, or the tidied bank text if it was left blank. */
+/** A name as typed, or the tidied bank description if it was left blank. */
 const cleanName = (key: string, name: string) => name.replace(/\s+/g, ' ').trim() || titleCase(key);
 
 /** Run tasks one after another: the Actual API can only have one budget open. */

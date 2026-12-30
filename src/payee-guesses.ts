@@ -49,11 +49,11 @@ export function unnamedPayees({ accounts, payees }: ReadyImport): UnnamedPayee[]
 }
 
 /**
- * Whether a payee's name is only its bank text, such as "Starbucks #123
+ * Whether a payee's name is only its bank description, such as "Starbucks #123
  * Seattle Wa". Actual's own importer names payees that way.
  */
-const isBankText = (name: string, bankText: string) =>
-  name.toLowerCase() === bankText.replace(/\s+/g, ' ').trim().toLowerCase() &&
+const isBankDescription = (name: string, description: string) =>
+  name.toLowerCase() === description.replace(/\s+/g, ' ').trim().toLowerCase() &&
   /\d/.test(name) &&
   payeeKey(name) !== name.toUpperCase();
 
@@ -62,7 +62,7 @@ export async function budgetPayees(): Promise<BudgetPayees> {
   const names = new Map(
     (await api.getPayees()).flatMap((p) => (p.transfer_acct || !p.name ? [] : [[p.id, p.name]])),
   );
-  const bankTexts = new Set<string>();
+  const bankNamed = new Set<string>();
   const byKey = new Map<string, Set<string>>();
   for (const account of await api.getAccounts()) {
     for (const t of await api.getTransactions(account.id, '1900-01-01', '2100-12-31')) {
@@ -70,8 +70,8 @@ export async function budgetPayees(): Promise<BudgetPayees> {
       if (!name || !t.imported_payee) {
         continue;
       }
-      if (isBankText(name, t.imported_payee)) {
-        bankTexts.add(name);
+      if (isBankDescription(name, t.imported_payee)) {
+        bankNamed.add(name);
         continue;
       }
       const key = payeeKey(t.imported_payee);
@@ -79,7 +79,7 @@ export async function budgetPayees(): Promise<BudgetPayees> {
     }
   }
   return {
-    names: [...names.values()].filter((name) => !bankTexts.has(name)),
+    names: [...names.values()].filter((name) => !bankNamed.has(name)),
     byKey: new Map(
       [...byKey].flatMap(([key, [name, other]]) => (name && !other ? [[key, name]] : [])),
     ),

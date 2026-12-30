@@ -293,6 +293,19 @@ td small {
   color: var(--quiet);
 }
 
+.key {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  align-items: baseline;
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+}
+
+.key dd {
+  margin: 0;
+}
+
 .badge.new {
   color: var(--good);
 }

@@ -235,6 +235,28 @@ function showFiles() {
 
 // 2. New payees
 
+/** The labels beside the names, and what they mean. */
+const LABELS = {
+  existing: {
+    label: 'Existing name',
+    meaning:
+      'You already use this name for another bank description. Check these most closely, because ' +
+      'a wrong one mixes two businesses.',
+  },
+  new: { label: 'New name', meaning: "You don't use this name yet." },
+  past: {
+    label: 'From Actual',
+    meaning:
+      'Your past transactions with this bank description have this payee. Changing it here only ' +
+      'names new transactions, so rename the payee in Actual instead.',
+  },
+  blank: {
+    label: 'Left blank',
+    meaning:
+      "The name in grey will be used. It's the bank description without store numbers and codes.",
+  },
+};
+
 async function nameNewPayees() {
   /** @type {NewPayees} */
   const found = await call('payees', { ...chosen(), names: [] });
@@ -271,12 +293,7 @@ function showNames(llmProblem) {
       const isPast = payee.status === 'past' && name === payee.payee.toLowerCase();
       const kind = !name ? 'blank' : isPast ? 'past' : known.has(name) ? 'existing' : 'new';
       badge.className = `badge ${kind}`;
-      badge.textContent = {
-        blank: 'Bank text',
-        past: 'From Actual',
-        existing: 'Existing name',
-        new: 'New name',
-      }[kind];
+      badge.textContent = LABELS[kind].label;
     };
     input.addEventListener('input', update);
     update();
@@ -292,12 +309,18 @@ function showNames(llmProblem) {
     h(
       'p',
       {},
-      'Look closest at existing names: a wrong one mixes two businesses. Names from Actual are ' +
-        'what past transactions with this bank text use. A name left blank becomes the tidied ' +
-        'bank text. Importing saves the names for next time.',
+      'Check the suggested names, and change any that are wrong. Importing saves them for next time.',
+    ),
+    h(
+      'dl',
+      { className: 'key' },
+      ...Object.entries(LABELS).flatMap(([kind, { label, meaning }]) => [
+        h('dt', { className: `badge ${kind}` }, label),
+        h('dd', {}, meaning),
+      ]),
     ),
     h('datalist', { id: 'names' }, ...[...known.values()].map((value) => h('option', { value }))),
-    table(['Bank text', 'Name', ''], rows),
+    table(['Bank description', 'Name', ''], rows),
     h(
       'div',
       { className: 'actions' },
@@ -375,7 +398,7 @@ function renderPreview(preview, notice) {
     count(preview, 'matched'),
     count(preview, 'imported'),
   ];
-  const titles = ['', 'Date', 'Payee', 'Category', 'Amount', 'Bank text'];
+  const titles = ['', 'Date', 'Payee', 'Category', 'Amount', 'Bank description'];
   const accounts = h(
     'table',
     { className: 'accounts' },

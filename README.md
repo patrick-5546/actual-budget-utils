@@ -74,7 +74,7 @@ copy of the files.
 
 2. Name the payees that `config/payees.csv` doesn't list yet, with `--since` a
    week before your last import. A payee gets the name that past transactions
-   with the same bank text have in Actual, or else a guess from the LLM:
+   with the same bank description have in Actual, or else a guess from the LLM:
 
    ```sh
    node src/cli.ts guess-payees ~/Downloads/statements --since 2026-12-21

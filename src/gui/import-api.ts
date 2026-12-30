@@ -12,7 +12,15 @@ import {
 } from '../import.ts';
 import { addInterest, interestDue } from '../interest.ts';
 import type { Llm } from '../llm/llm.ts';
-import { guessPayees, type PayeeGuess, unnamedPayees } from '../payee-guesses.ts';
+import {
+  budgetPayees,
+  guessPayees,
+  inReviewOrder,
+  nameFromBudget,
+  namesInUse,
+  type PayeeGuess,
+  unnamedPayees,
+} from '../payee-guesses.ts';
 import { addPayees, payeeMap, payeeRows, titleCase } from '../payees.ts';
 import { parseCents } from '../util/money.ts';
 
@@ -93,13 +101,19 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
     readImport(files, { config: loadConfig(), payees: payeeMap(payeesPath), since });
 
   return {
-    /** The payees without a name, with the LLM's guesses. */
+    /** The payees without a name, with the budget's names for them or the LLM's guesses. */
     async payees(body: unknown): Promise<NewPayees> {
       const ready = read(Files.parse(body));
       const unnamed = unnamedPayees(ready);
-      const names = [...new Set(ready.payees.values())].sort((a, b) => a.localeCompare(b));
+      if (unnamed.length === 0) {
+        return { payees: [], names: [] };
+      }
+      const budget = await budgetJob(budgetPayees);
+      const names = namesInUse(ready.payees.values(), budget);
+      const { named, others } = nameFromBudget(unnamed, budget, names);
+      // The LLM couldn't tell the ones listed without a name before.
       const listed = new Set(payeeRows(payeesPath).map(({ key }) => key));
-      const asked = unnamed.filter(({ key }) => !listed.has(key));
+      const asked = others.filter(({ key }) => !listed.has(key));
       let guesses: PayeeGuess[] = [];
       let problem: string | undefined;
       if (asked.length > 0) {
@@ -112,7 +126,7 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
         }
       }
       const guessed = new Set(guesses.map(({ key }) => key));
-      const others = unnamed
+      const unclear = others
         .filter(({ key }) => !guessed.has(key))
         .map(({ key, descriptions }) => ({
           key,
@@ -120,7 +134,10 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
           payee: '',
           status: 'unclear' as const,
         }));
-      const payees = [...guesses, ...others].map((p) => ({ ...p, fallback: titleCase(p.key) }));
+      const payees = inReviewOrder([...guesses, ...named, ...unclear]).map((p) => ({
+        ...p,
+        fallback: titleCase(p.key),
+      }));
       return { payees, names, problem };
     },
 

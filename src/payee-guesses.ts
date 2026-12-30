@@ -1,3 +1,4 @@
+import * as api from '@actual-app/api';
 import type { ReadyImport } from './import.ts';
 import type { Llm } from './llm/llm.ts';
 import { payeeKey } from './payees.ts';
@@ -19,7 +20,15 @@ export interface PayeeGuess {
   description: string;
   /** Blank when it's unclear who the payee is. */
   payee: string;
-  status: 'existing' | 'new' | 'unclear';
+  /** `past` is what the budget's transactions with this key already use. */
+  status: 'existing' | 'new' | 'past' | 'unclear';
+}
+
+/** What a budget's transactions say about payees. */
+export interface BudgetPayees {
+  names: string[];
+  /** Payee key → name, where every transaction with that key has the same payee. */
+  byKey: ReadonlyMap<string, string>;
 }
 
 /** The payees in bank files that config/payees.csv has no name for. */
@@ -37,6 +46,67 @@ export function unnamedPayees({ accounts, payees }: ReadyImport): UnnamedPayee[]
     unnamed.set(key, descriptions);
   }
   return [...unnamed].map(([key, descriptions]) => ({ key, descriptions: [...descriptions] }));
+}
+
+/**
+ * Whether a payee's name is only its bank text, such as "Starbucks #123
+ * Seattle Wa". Actual's own importer names payees that way.
+ */
+const isBankText = (name: string, bankText: string) =>
+  name.toLowerCase() === bankText.replace(/\s+/g, ' ').trim().toLowerCase() &&
+  /\d/.test(name) &&
+  payeeKey(name) !== name.toUpperCase();
+
+/** The payees that the open budget's transactions use. */
+export async function budgetPayees(): Promise<BudgetPayees> {
+  const names = new Map(
+    (await api.getPayees()).flatMap((p) => (p.transfer_acct || !p.name ? [] : [[p.id, p.name]])),
+  );
+  const bankTexts = new Set<string>();
+  const byKey = new Map<string, Set<string>>();
+  for (const account of await api.getAccounts()) {
+    for (const t of await api.getTransactions(account.id, '1900-01-01', '2100-12-31')) {
+      const name = names.get(t.payee ?? '');
+      if (!name || !t.imported_payee) {
+        continue;
+      }
+      if (isBankText(name, t.imported_payee)) {
+        bankTexts.add(name);
+        continue;
+      }
+      const key = payeeKey(t.imported_payee);
+      byKey.set(key, (byKey.get(key) ?? new Set()).add(name));
+    }
+  }
+  return {
+    names: [...names.values()].filter((name) => !bankTexts.has(name)),
+    byKey: new Map(
+      [...byKey].flatMap(([key, [name, other]]) => (name && !other ? [[key, name]] : [])),
+    ),
+  };
+}
+
+/** The names in use, once each: config/payees.csv's spelling wins over the budget's. */
+export function namesInUse(listed: Iterable<string>, budget: BudgetPayees): string[] {
+  const names = new Map([...budget.names, ...listed].map((name) => [name.toLowerCase(), name]));
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
+}
+
+/** Name the payees that the budget already has, and return the others to ask the LLM about. */
+export function nameFromBudget(
+  payees: readonly UnnamedPayee[],
+  { byKey }: BudgetPayees,
+  names: readonly string[],
+): { named: PayeeGuess[]; others: UnnamedPayee[] } {
+  const spelling = new Map(names.map((name) => [name.toLowerCase(), name]));
+  const named = payees.flatMap(({ key, descriptions }) => {
+    const past = byKey.get(key);
+    const payee = past && (spelling.get(past.toLowerCase()) ?? past);
+    return payee
+      ? [{ key, description: descriptions[0] ?? key, payee, status: 'past' as const }]
+      : [];
+  });
+  return { named, others: payees.filter(({ key }) => !byKey.has(key)) };
 }
 
 function prompt(payees: readonly UnnamedPayee[], names: Iterable<string>): string {
@@ -65,12 +135,21 @@ function prompt(payees: readonly UnnamedPayee[], names: Iterable<string>): strin
   ].join('\n');
 }
 
-const STATUS_ORDER: readonly PayeeGuess['status'][] = ['existing', 'new', 'unclear'];
+const STATUS_ORDER: readonly PayeeGuess['status'][] = ['existing', 'new', 'past', 'unclear'];
+
+/** Existing names first, because a wrong one mixes two businesses, and blank ones last. */
+export function inReviewOrder(guesses: readonly PayeeGuess[]): PayeeGuess[] {
+  return guesses.toSorted(
+    (a, b) =>
+      STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) ||
+      a.payee.localeCompare(b.payee) ||
+      a.key.localeCompare(b.key),
+  );
+}
 
 /**
  * Ask the LLM to name payees, with an existing name where it's the same
- * business. Those come first: a wrong one mixes two businesses. Payees the LLM
- * skipped are left out.
+ * business. Payees it skipped are left out.
  */
 export async function guessPayees(
   payees: readonly UnnamedPayee[],
@@ -105,10 +184,5 @@ export async function guessPayees(
       });
     });
   });
-  return guesses.sort(
-    (a, b) =>
-      STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) ||
-      a.payee.localeCompare(b.payee) ||
-      a.key.localeCompare(b.key),
-  );
+  return guesses;
 }

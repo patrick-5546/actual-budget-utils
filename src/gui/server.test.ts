@@ -149,24 +149,34 @@ test('new payees are named, then the files previewed, imported and given interes
   }
 });
 
-test('payees can be named by hand when the LLM fails, and errors reach the page', async () => {
+test("the budget's names show even when the LLM fails, and errors reach the page", async () => {
   const payeesPath = join(tmpdir(), 'actual-utils-test-missing', 'payees.csv');
   const failing = {
     payeesPath,
     withLlm: () => Promise.reject(new Error('not signed in')),
   };
-  await withGui(failing, async (call) => {
-    const { payees, problem } = await call<NewPayees>('payees', { files: FILES });
-    assert.equal(problem, 'not signed in');
-    assert.deepEqual(
-      payees.map((p) => p.payee),
-      ['', ''],
-    );
-    const other = [{ name: 'Chase9999_Activity.csv', text: FILES[0]?.text }];
-    assert.match(
-      (await call('preview', { files: other })).error ?? '',
-      /add these account keys to config\/accounts\.json: chase:9999/,
-    );
+  await withTestBudget({ accounts: ['Card'], categories: [] }, async ({ accounts }) => {
+    const past = { date: '2026-05-01', amount: -200, payee_name: 'Sparkle' };
+    await api.addTransactions(accounts.get('Card') as string, [
+      { ...past, imported_payee: 'WASHCO #3' },
+    ]);
+    await withGui(failing, async (call) => {
+      const { payees, names, problem } = await call<NewPayees>('payees', { files: FILES });
+      assert.equal(problem, 'not signed in');
+      assert.deepEqual(
+        payees.map((p) => [p.key, p.payee, p.status]),
+        [
+          ['WASHCO', 'Sparkle', 'past'],
+          ['WC*VSO', '', 'unclear'],
+        ],
+      );
+      assert.deepEqual(names, ['Sparkle']);
+      const other = [{ name: 'Chase9999_Activity.csv', text: FILES[0]?.text }];
+      assert.match(
+        (await call('preview', { files: other })).error ?? '',
+        /add these account keys to config\/accounts\.json: chase:9999/,
+      );
+    });
   });
 });
 

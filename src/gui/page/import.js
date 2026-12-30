@@ -236,9 +236,15 @@ async function nameNewPayees() {
     const badge = h('span', { className: 'badge' });
     const update = () => {
       const name = input.value.trim().toLowerCase();
-      const kind = !name ? 'blank' : known.has(name) ? 'existing' : 'new';
+      const isPast = payee.status === 'past' && name === payee.payee.toLowerCase();
+      const kind = !name ? 'blank' : isPast ? 'past' : known.has(name) ? 'existing' : 'new';
       badge.className = `badge ${kind}`;
-      badge.textContent = { blank: 'Bank text', existing: 'Existing name', new: 'New name' }[kind];
+      badge.textContent = {
+        blank: 'Bank text',
+        past: 'From Actual',
+        existing: 'Existing name',
+        new: 'New name',
+      }[kind];
     };
     input.addEventListener('input', update);
     update();
@@ -266,8 +272,9 @@ async function nameNewPayees() {
     h(
       'p',
       {},
-      'Look closest at existing names: a wrong one mixes two businesses. ' +
-        'A name left blank becomes the tidied bank text.',
+      'Look closest at existing names: a wrong one mixes two businesses. Names from Actual are ' +
+        'what past transactions with this bank text use. A name left blank becomes the tidied ' +
+        'bank text.',
     ),
     h('datalist', { id: 'names' }, ...found.names.map((value) => h('option', { value }))),
     table(

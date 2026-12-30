@@ -1,9 +1,10 @@
 # actual-budget-utils
 
 Scripts for a self-hosted [Actual Budget](https://actualbudget.org/): a bank
-CSV importer, LLM category guessing, and a yearly budget summary. They use the
-official [`@actual-app/api`](https://actualbudget.org/docs/api/) package, which
-works on a local, decrypted copy of the budget and syncs it with the server.
+CSV importer, LLM payee and category guessing, and a yearly budget summary.
+They use the official
+[`@actual-app/api`](https://actualbudget.org/docs/api/) package, which works on
+a local, decrypted copy of the budget and syncs it with the server.
 
 ## Setup
 
@@ -21,9 +22,10 @@ node src/cli.ts doctor                   # checks the settings below
 | `ACTUAL_API`        | A budget-scoped API key: in the budget, **Settings → General → Security → API keys**. |
 | `ACTUAL_KEY`        | The budget's end-to-end encryption password. Keep a copy in a password manager.       |
 | `ACTUAL_SYNC_ID`    | The budget's sync ID: **Settings → Show advanced settings → Sync ID**.                |
-| `LLM`               | The LLM that guesses categories: `claude` or `copilot`.                               |
+| `LLM`               | The LLM that guesses payees and categories: `claude` or `copilot`.                    |
 
-`guess-categories` sends transactions to the LLM that `LLM` picks, through its
+`guess-categories` sends transactions to the LLM that `LLM` picks, and
+`guess-payees` sends it bank descriptions and your payee names. Both use its
 command-line tool's login:
 
 - `claude` (the default): [Claude Code](https://code.claude.com/docs/en/setup).
@@ -46,7 +48,8 @@ is `migration/` (old Firefly III data); none of it may be committed.
   charges are all gifts.
 - `config/payees.csv` names payees: each row maps a payee key (the bank
   description without store numbers and codes) to the payee name. A key
-  that isn't listed is used as the name, in title case.
+  that isn't listed, or has no name, is used as the name, in title case.
+  `guess-payees` adds rows; any columns but `key` and `payee` are only for you.
 - `config/category_hints.md` is free-form guidance for `guess-categories`.
 
 ## Monthly workflow
@@ -64,7 +67,20 @@ is `migration/` (old Firefly III data); none of it may be committed.
      the payment of the same amount, so include last month's statement when
      a payment from its last days was cashed out this month.
 
-2. Preview, then import, with `--since` a week before your last import:
+2. Let the LLM name the payees that `config/payees.csv` doesn't list yet, with
+   `--since` a week before your last import:
+
+   ```sh
+   node src/cli.ts guess-payees ~/Downloads/statements --since 2026-12-21
+   ```
+
+   Then review the rows it added at the top of the file, and clear their
+   `check` column. Look closest at `guess: existing name`: a wrong one mixes two
+   businesses, and a rule can then set the wrong category. Fill in the names it
+   couldn't tell. Do this before importing, since a name only applies to rows
+   imported after it.
+
+3. Preview, then import:
 
    ```sh
    node src/cli.ts import ~/Downloads/statements --since 2026-12-21 --dry-run
@@ -87,7 +103,7 @@ is `migration/` (old Firefly III data); none of it may be committed.
    asks again next time, 0 records none) and adds it on the month's last day,
    then prints the balance to compare with the statement.
 
-3. Let the LLM categorize what the rules left uncategorized, then review the
+4. Let the LLM categorize what the rules left uncategorized, then review the
    guesses in Actual by searching `#ai-guess`. A foreign transaction fee
    instead gets the category of the purchase it was charged on (3% of it, on
    the same card). A refund gets the category of the purchase it returns (same
@@ -107,7 +123,7 @@ is `migration/` (old Firefly III data); none of it may be committed.
    confirming the same guess. Turn off **Payees → Category learning settings**
    in Actual, or it adds rules by itself from the categories you change.
 
-4. In Actual, **Reconcile** each account against its statement balance, then
+5. In Actual, **Reconcile** each account against its statement balance, then
    budget the month. Skim it first for what a rule or guess can't know, such as
    a gift bought with the groceries. Wait about a week after a month ends to
    call it final; late purchases may not have posted yet.

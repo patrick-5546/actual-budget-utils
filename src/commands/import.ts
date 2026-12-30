@@ -19,11 +19,11 @@ import { csvFilesIn } from '../util/csv.ts';
 import { formatCents, parseCents } from '../util/money.ts';
 import { countCell, countLines, facts, print, table } from '../util/output.ts';
 
-/** Import bank CSV files into the budget (or, with dryRun, report what would change). */
-export async function importFiles(
-  paths: string[],
-  options: { dryRun?: boolean; since?: string; until?: string },
-): Promise<void> {
+/** Read the bank CSV files in `paths`, using config/. */
+export function readBankFiles(
+  paths: readonly string[],
+  options: { since?: string; until?: string },
+): ReadyImport {
   for (const [flag, value] of [
     ['--since', options.since],
     ['--until', options.until],
@@ -32,7 +32,7 @@ export async function importFiles(
       throw new Error(`${flag} must be a YYYY-MM-DD date, not ${value}`);
     }
   }
-  const ready = readImport(
+  return readImport(
     csvFilesIn(paths).map((path) => ({ name: basename(path), text: readFileSync(path, 'utf8') })),
     {
       config: loadAccountsConfig(),
@@ -41,6 +41,14 @@ export async function importFiles(
       until: options.until,
     },
   );
+}
+
+/** Import bank CSV files into the budget (or, with dryRun, report what would change). */
+export async function importFiles(
+  paths: string[],
+  options: { dryRun?: boolean; since?: string; until?: string },
+): Promise<void> {
+  const ready = readBankFiles(paths, options);
   await withBudget(async () => {
     print(options.dryRun ? 'Dry run: nothing will change.' : 'Importing…');
     try {

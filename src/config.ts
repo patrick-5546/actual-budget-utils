@@ -51,8 +51,7 @@ export type LlmProvider = (typeof LLM_PROVIDERS)[number];
 
 /** The LLM that `LLM` in .env picks. */
 export function defaultLlmProvider(): LlmProvider {
-  return parseEnv(z.object({ LLM: z.enum(LLM_PROVIDERS).default('claude') }), 'guess-categories')
-    .LLM;
+  return parseEnv(z.object({ LLM: z.enum(LLM_PROVIDERS).default('claude') }), 'guessing').LLM;
 }
 
 /**

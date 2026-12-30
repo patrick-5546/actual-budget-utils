@@ -5,6 +5,7 @@ import { doctor } from './commands/doctor.ts';
 import { guessAndSaveCategories } from './commands/guess-categories.ts';
 import { guessAndSavePayees } from './commands/guess-payees.ts';
 import { importFiles } from './commands/import.ts';
+import { serve } from './commands/serve.ts';
 import { printYearSummary } from './commands/year-summary.ts';
 import { LLM_PROVIDERS } from './config.ts';
 
@@ -23,6 +24,12 @@ program
   .command('doctor')
   .description('check .env, the server and API versions, and that the budget decrypts')
   .action(doctor);
+
+program
+  .command('serve')
+  .description('import in a web page that only this computer can open')
+  .option('--port <number>', 'where to serve it', '5010')
+  .action(serve);
 
 program
   .command('guess-payees')

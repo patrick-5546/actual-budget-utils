@@ -54,6 +54,10 @@ is `migration/` (old Firefly III data); none of it may be committed.
 
 ## Monthly workflow
 
+`node src/cli.ts serve` does steps 2 and 3 in a web page that only this
+computer can open: drop in the files, name the new payees, look over the
+preview, then import. The page keeps no copy of the files.
+
 1. Download each bank's CSV into one folder, from a week before your last
    import through today. Don't open and re-save the files in Excel; it changes
    the date format and the importer refuses the file.

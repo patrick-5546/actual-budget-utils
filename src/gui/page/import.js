@@ -1,0 +1,527 @@
+/**
+ * @import { ImportOutcome, NewPayees, Preview, RecordedInterest } from '../import-api.ts'
+ * @import { ImportedRow } from '../../import.ts'
+ */
+
+/** @type {<T extends Element>(selector: string) => T} */
+const find = (selector) => {
+  const element = document.querySelector(selector);
+  if (!element) {
+    throw new Error(`No ${selector}`);
+  }
+  return /** @type {any} */ (element);
+};
+
+/**
+ * Create an element. Text is only ever added as text, never as HTML.
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {K} tag
+ * @param {Partial<HTMLElementTagNameMap[K]>} props
+ * @param {(Node | string)[]} children
+ */
+function h(tag, props = {}, ...children) {
+  const element = document.createElement(tag);
+  Object.assign(element, props);
+  element.append(...children);
+  return element;
+}
+
+const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 });
+const formatCents = (/** @type {number} */ cents) => money.format(cents / 100);
+const plural = (/** @type {number} */ n, /** @type {string} */ what) =>
+  `${n} ${what}${n === 1 ? '' : 's'}`;
+
+/** @type {HTMLElement} */
+const main = find('main');
+/** @type {HTMLElement} */
+const status = find('#status');
+/** @type {HTMLElement} */
+const problem = find('#error');
+
+/** @type {{ name: string, text: string }[]} */
+let files = [];
+let since = suggestedSince();
+
+/** A week before the last import on this page, as an ISO date, if there was one. */
+function suggestedSince() {
+  const last = localStorage.getItem('lastImport');
+  if (!last) {
+    return '';
+  }
+  const date = new Date(`${last}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 7);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * @template T
+ * @param {string} name
+ * @param {object} body
+ * @returns {Promise<T>}
+ */
+async function call(name, body) {
+  let response;
+  try {
+    response = await fetch(`/api/${name}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('No answer. Is `serve` still running in the terminal?');
+  }
+  const answer = await response.json();
+  if (!response.ok) {
+    throw new Error(answer.error);
+  }
+  return answer;
+}
+
+const chosen = () => ({ files, ...(since ? { since } : {}) });
+
+/**
+ * Run a step with the page locked, offering to run it again if it fails.
+ * @param {string} message
+ * @param {() => Promise<void>} task
+ */
+async function run(message, task) {
+  problem.replaceChildren();
+  status.textContent = message;
+  main.inert = true;
+  try {
+    await task();
+  } catch (error) {
+    problem.replaceChildren(
+      h('p', {}, error instanceof Error ? error.message : String(error)),
+      h('button', { type: 'button', onclick: () => run(message, task) }, 'Try again'),
+    );
+    problem.scrollIntoView({ block: 'nearest' });
+  } finally {
+    status.textContent = '';
+    main.inert = false;
+  }
+}
+
+/**
+ * @param {number} step
+ * @param {string} title
+ * @param {(Node | string)[]} content
+ */
+function show(step, title, ...content) {
+  for (const [i, item] of [...find('.steps').children].entries()) {
+    item.toggleAttribute('aria-current', i === step);
+  }
+  problem.replaceChildren();
+  const heading = h('h2', { tabIndex: -1 }, title);
+  main.replaceChildren(heading, ...content);
+  // A locked page can't take the focus.
+  main.inert = false;
+  heading.focus();
+}
+
+const button = (
+  /** @type {string} */ text,
+  /** @type {() => unknown} */ onclick,
+  className = 'primary',
+) => h('button', { type: 'button', className, onclick }, text);
+
+// 1. Files
+
+function showFiles() {
+  const list = h('ul', { className: 'files' });
+  const next = button('Continue', () =>
+    run('Reading the files and naming new payees…', nameNewPayees),
+  );
+
+  const update = () => {
+    next.disabled = files.length === 0;
+    list.replaceChildren(
+      ...files.map((file) =>
+        h(
+          'li',
+          {},
+          file.name,
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'plain',
+              ariaLabel: `Remove ${file.name}`,
+              onclick: () => {
+                files = files.filter((f) => f !== file);
+                update();
+              },
+            },
+            'Remove',
+          ),
+        ),
+      ),
+    );
+  };
+
+  const add = async (/** @type {Iterable<File>} */ added) => {
+    for (const file of added) {
+      const text = await file.text();
+      if (!files.some((f) => f.name === file.name && f.text === text)) {
+        files.push({ name: file.name, text });
+      }
+    }
+    update();
+  };
+
+  const input = h('input', { type: 'file', multiple: true, accept: '.csv,text/csv' });
+  input.addEventListener('change', () => {
+    // Clearing it lets the same file be chosen again after it was removed.
+    void add([...(input.files ?? [])]);
+    input.value = '';
+  });
+  const drop = h(
+    'label',
+    { className: 'drop' },
+    'Drop bank CSV files here',
+    input,
+    h('span', { className: 'button' }, 'Choose files'),
+  );
+  drop.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    drop.classList.add('over');
+  });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (event) => {
+    event.preventDefault();
+    drop.classList.remove('over');
+    void add(event.dataTransfer?.files ?? []);
+  });
+
+  const date = h('input', { type: 'date', value: since });
+  date.addEventListener('change', () => {
+    since = date.value;
+  });
+
+  show(
+    0,
+    'Choose the files',
+    drop,
+    list,
+    h('label', { className: 'field' }, 'Ignore rows before', date),
+    h(
+      'p',
+      { className: 'hint' },
+      'Pick a week before your last import. Rows that are already in are not added again.',
+    ),
+    h('div', { className: 'actions' }, next),
+  );
+  update();
+}
+
+// 2. New payees
+
+async function nameNewPayees() {
+  /** @type {NewPayees} */
+  const found = await call('payees', chosen());
+  if (found.payees.length === 0) {
+    await showPreview();
+    return;
+  }
+  const known = new Map(found.names.map((name) => [name.toLowerCase(), name]));
+  const rows = found.payees.map((payee) => {
+    const input = h('input', {
+      type: 'text',
+      className: 'name',
+      value: payee.payee,
+      placeholder: payee.fallback,
+      ariaLabel: `Name for ${payee.description}`,
+    });
+    input.setAttribute('list', 'names');
+    const badge = h('span', { className: 'badge' });
+    const update = () => {
+      const name = input.value.trim().toLowerCase();
+      const kind = !name ? 'blank' : known.has(name) ? 'existing' : 'new';
+      badge.className = `badge ${kind}`;
+      badge.textContent = { blank: 'Bank text', existing: 'Existing name', new: 'New name' }[kind];
+    };
+    input.addEventListener('input', update);
+    update();
+    return { payee, input, badge };
+  });
+
+  const save = async () => {
+    await call('names', {
+      payees: rows.map(({ payee, input }) => ({
+        key: payee.key,
+        // Differences in case alone don't make a new name.
+        payee: known.get(input.value.trim().toLowerCase()) ?? input.value,
+        example: payee.description,
+      })),
+    });
+    await showPreview();
+  };
+
+  show(
+    1,
+    `Name ${plural(rows.length, 'new payee')}`,
+    ...(found.problem
+      ? [h('p', { className: 'notice' }, `The LLM couldn't suggest names: ${found.problem}`)]
+      : []),
+    h(
+      'p',
+      {},
+      'Look closest at existing names: a wrong one mixes two businesses. ' +
+        'A name left blank becomes the tidied bank text.',
+    ),
+    h('datalist', { id: 'names' }, ...found.names.map((value) => h('option', { value }))),
+    table(
+      ['Bank text', 'Name', ''],
+      rows.map(({ payee, input, badge }) => [payee.description, input, badge]),
+    ),
+    h(
+      'div',
+      { className: 'actions' },
+      button('Back', showFiles, ''),
+      button('Save names', () => run('Saving the names and reading the budget…', save)),
+    ),
+  );
+}
+
+/**
+ * @param {string[]} titles
+ * @param {(Node | string)[][]} rows
+ */
+function table(titles, rows) {
+  return h(
+    'div',
+    { className: 'scroll' },
+    h(
+      'table',
+      {},
+      h('thead', {}, h('tr', {}, ...titles.map((title) => h('th', { scope: 'col' }, title)))),
+      h(
+        'tbody',
+        {},
+        ...rows.map((cells) => h('tr', {}, ...cells.map((cell) => h('td', {}, cell)))),
+      ),
+    ),
+  );
+}
+
+// 3. Preview
+
+async function showPreview() {
+  status.textContent = 'Comparing the files with the budget…';
+  /** @type {Preview} */
+  const preview = await call('preview', chosen());
+  renderPreview(preview);
+}
+
+const STATUS = { new: 'New', matched: 'Matched', imported: 'Already in' };
+
+const count = (/** @type {Preview} */ { accounts }, /** @type {ImportedRow['status']} */ wanted) =>
+  accounts.flatMap(({ rows }) => rows).filter((row) => row.status === wanted).length;
+
+/** @param {ImportedRow} row */
+function previewRow(row) {
+  const details = [
+    row.existing && `Links to ${row.existing.payee || 'no payee'} on ${row.existing.date}`,
+    row.notes,
+  ].filter((text) => text !== undefined && text !== null);
+  return h(
+    'tr',
+    { className: row.status },
+    h('td', {}, h('span', { className: `badge ${row.status}` }, STATUS[row.status])),
+    h('td', { className: 'date' }, row.date),
+    h(
+      'td',
+      { className: 'payee' },
+      row.transfer ? `Transfer: ${row.payee}` : row.payee,
+      ...details.map((text) => h('small', {}, text)),
+    ),
+    h('td', {}, row.category ?? ''),
+    h('td', { className: 'amount' }, formatCents(row.amount)),
+    h('td', { className: 'bank' }, row.description),
+  );
+}
+
+/**
+ * @param {Preview} preview
+ * @param {string} [notice]
+ */
+function renderPreview(preview, notice) {
+  const [added, matched, imported] = [
+    count(preview, 'new'),
+    count(preview, 'matched'),
+    count(preview, 'imported'),
+  ];
+  const titles = ['', 'Date', 'Payee', 'Category', 'Amount', 'Bank text'];
+  const accounts = h(
+    'table',
+    { className: 'accounts' },
+    h(
+      'thead',
+      {},
+      h(
+        'tr',
+        {},
+        ...titles.map((title) =>
+          h('th', { scope: 'col', className: title === 'Amount' ? 'amount' : '' }, title),
+        ),
+      ),
+    ),
+    ...preview.accounts.map(({ account, rows }) =>
+      h(
+        'tbody',
+        { className: rows.every((row) => row.status === 'imported') ? 'imported' : '' },
+        h(
+          'tr',
+          {},
+          h('th', { scope: 'rowgroup', className: 'account', colSpan: titles.length }, account),
+        ),
+        ...rows.map(previewRow),
+      ),
+    ),
+  );
+  const showImported = h('input', { type: 'checkbox' });
+  showImported.addEventListener('change', () =>
+    accounts.classList.toggle('all', showImported.checked),
+  );
+
+  // Each account is compared by itself, so the import finds these pairs, not the preview.
+  const importing = new Set(preview.accounts.map(({ account }) => account));
+  const pairs = preview.accounts.some(({ rows }) =>
+    rows.some((row) => row.status === 'new' && row.transfer && importing.has(row.payee)),
+  );
+
+  show(
+    2,
+    `${added} new, ${matched} matched, ${imported} already in`,
+    ...(notice ? [h('p', { className: 'notice' }, notice)] : []),
+    h(
+      'p',
+      {},
+      'Matched rows link to a transaction that is already in the budget. ' +
+        'New rows without a category are for you or the LLM to categorize afterwards.',
+    ),
+    ...(pairs
+      ? [
+          h(
+            'p',
+            {},
+            'A transfer between two of these accounts can show as new in both. ' +
+              'Importing adds it once.',
+          ),
+        ]
+      : []),
+    ...(imported > 0
+      ? [h('label', { className: 'check' }, showImported, `Show the ${imported} already in`)]
+      : []),
+    h('div', { className: 'scroll' }, accounts),
+    ...otherFacts(preview),
+    h(
+      'div',
+      { className: 'actions' },
+      button('Back', showFiles, ''),
+      button('Import', () =>
+        run('Importing…', async () => {
+          /** @type {ImportOutcome} */
+          const outcome = await call('import', { ...chosen(), version: preview.version });
+          if ('changed' in outcome) {
+            renderPreview(
+              outcome.changed,
+              'Nothing was imported, because the budget or your settings changed since the ' +
+                'preview. This is the new preview.',
+            );
+          } else {
+            showDone(outcome);
+          }
+        }),
+      ),
+    ),
+  );
+}
+
+/** @param {Preview} preview */
+function otherFacts({ leftOut, venmoNotes }) {
+  const facts = [
+    ...(venmoNotes
+      ? [`${venmoNotes.copied} of ${venmoNotes.total} Venmo notes copied onto bank rows`]
+      : []),
+    ...leftOut.map(([reason, n]) => `${plural(n, 'row')} left out: ${reason}`),
+  ];
+  return facts.length > 0
+    ? [h('ul', { className: 'hint' }, ...facts.map((fact) => h('li', {}, fact)))]
+    : [];
+}
+
+// 4. Done
+
+/** @param {Extract<ImportOutcome, { imported: Preview }>} outcome */
+function showDone({ imported, interest }) {
+  const now = new Date();
+  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  localStorage.setItem('lastImport', today.toISOString().slice(0, 10));
+  show(
+    3,
+    `Imported ${count(imported, 'new')} new and ${count(imported, 'matched')} matched`,
+    ...interest.flatMap(({ account, months }) => [
+      h('h3', {}, `Interest for ${account}`),
+      h(
+        'p',
+        {},
+        'Enter each month from its statement. Enter 0 if there was none, and leave a month ' +
+          'blank to be asked again next time.',
+      ),
+      ...months.map((month) => interestForm(account, month)),
+    ]),
+    h(
+      'p',
+      {},
+      'Next, run ',
+      h('code', {}, 'node src/cli.ts guess-categories'),
+      ' for the rows without a category.',
+    ),
+    h(
+      'div',
+      { className: 'actions' },
+      button('Import more files', () => {
+        files = [];
+        since = suggestedSince();
+        showFiles();
+      }),
+    ),
+  );
+}
+
+/**
+ * @param {string} account
+ * @param {string} month
+ */
+function interestForm(account, month) {
+  const input = h('input', { type: 'text', inputMode: 'decimal', required: true, size: 10 });
+  const form = h(
+    'form',
+    { className: 'interest' },
+    h('label', { className: 'field' }, month, input),
+    h('button', {}, 'Save'),
+  );
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void run(`Saving the interest for ${month}…`, async () => {
+      /** @type {RecordedInterest} */
+      const saved = await call('interest', { account, month, amount: input.value });
+      form.replaceWith(
+        h(
+          'p',
+          {},
+          `${month}: saved. The balance on ${saved.date} is ${formatCents(saved.balance)}. ` +
+            'Is that what the statement says?',
+        ),
+      );
+    });
+  });
+  return form;
+}
+
+// A file dropped beside the box would otherwise open instead of the page.
+for (const type of ['dragover', 'drop']) {
+  window.addEventListener(type, (event) => event.preventDefault());
+}
+showFiles();

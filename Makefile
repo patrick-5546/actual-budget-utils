@@ -47,6 +47,7 @@ lint-ts:
 
 typecheck:
 	$(BIN)/tsc --noEmit -p .
+	$(BIN)/tsc --noEmit -p src/gui/page
 
 lint-md:
 	rumdl check .

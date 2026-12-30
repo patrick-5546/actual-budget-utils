@@ -1,0 +1,192 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { AccountsConfig } from '../config.ts';
+import {
+  applyImport,
+  ImportError,
+  type ImportResult,
+  planImport,
+  type ReadyImport,
+  readImport,
+  touchedInterestAccounts,
+} from '../import.ts';
+import { addInterest, interestDue } from '../interest.ts';
+import type { Llm } from '../llm/llm.ts';
+import { guessPayees, type PayeeGuess, unnamedPayees } from '../payee-guesses.ts';
+import { addPayees, payeeMap, payeeRows, titleCase } from '../payees.ts';
+import { parseCents } from '../util/money.ts';
+
+/** What the page's calls work with. */
+export interface GuiContext {
+  withBudget: <T>(fn: () => Promise<T>) => Promise<T>;
+  withLlm: <T>(fn: (llm: Llm) => Promise<T>) => Promise<T>;
+  /** Read again for every call, so that edits apply without a restart. */
+  loadConfig: () => AccountsConfig;
+  payeesPath?: string;
+}
+
+/** The page sends the files with every call, so none are kept here. */
+const Files = z.object({
+  files: z.array(z.object({ name: z.string(), text: z.string() })),
+  since: z.iso.date().optional(),
+});
+const Import = Files.extend({ version: z.string() });
+const Names = z.object({
+  payees: z.array(z.object({ key: z.string().min(1), payee: z.string(), example: z.string() })),
+});
+const Interest = z.object({
+  account: z.string(),
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  amount: z.string(),
+});
+
+export interface PayeeToName extends PayeeGuess {
+  /** The name if it's left blank: the tidied bank text. */
+  fallback: string;
+}
+
+export interface NewPayees {
+  payees: PayeeToName[];
+  /** The names already in use. */
+  names: string[];
+  /** Why there are no guesses, if the LLM failed. */
+  problem?: string;
+}
+
+export interface Preview extends Pick<ImportResult, 'accounts'> {
+  leftOut: ReadyImport['leftOut'];
+  venmoNotes?: ReadyImport['venmoNotes'];
+  /** Differs whenever the import would do something else. */
+  version: string;
+}
+
+export type ImportOutcome =
+  /** The budget or config/ changed since the preview, so nothing was imported. */
+  { changed: Preview } | { imported: Preview; interest: { account: string; months: string[] }[] };
+
+export interface RecordedInterest {
+  date: string;
+  /** Signed cents. */
+  balance: number;
+}
+
+function describe({ leftOut, venmoNotes }: ReadyImport, { accounts }: ImportResult): Preview {
+  const version = createHash('sha256').update(JSON.stringify(accounts)).digest('hex');
+  return { accounts, leftOut, venmoNotes, version };
+}
+
+/** Run tasks one after another: the Actual API can only have one budget open. */
+function oneAtATime(): <T>(task: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve();
+  return (task) => {
+    const result = last.then(task);
+    last = result.catch(() => {});
+    return result;
+  };
+}
+
+/** The import page's calls, by name. Each takes a parsed JSON body. */
+export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiContext) {
+  const queue = oneAtATime();
+  const budgetJob = <T>(fn: () => Promise<T>) => queue(() => withBudget(fn));
+  const read = ({ files, since }: z.infer<typeof Files>) =>
+    readImport(files, { config: loadConfig(), payees: payeeMap(payeesPath), since });
+
+  return {
+    /** The payees without a name, with the LLM's guesses. */
+    async payees(body: unknown): Promise<NewPayees> {
+      const ready = read(Files.parse(body));
+      const unnamed = unnamedPayees(ready);
+      const names = [...new Set(ready.payees.values())].sort((a, b) => a.localeCompare(b));
+      const listed = new Set(payeeRows(payeesPath).map(({ key }) => key));
+      const asked = unnamed.filter(({ key }) => !listed.has(key));
+      let guesses: PayeeGuess[] = [];
+      let problem: string | undefined;
+      if (asked.length > 0) {
+        try {
+          guesses = await withLlm((llm) =>
+            guessPayees(asked, llm, { existing: names, report: () => {} }),
+          );
+        } catch (error) {
+          problem = (error as Error).message;
+        }
+      }
+      const guessed = new Set(guesses.map(({ key }) => key));
+      const others = unnamed
+        .filter(({ key }) => !guessed.has(key))
+        .map(({ key, descriptions }) => ({
+          key,
+          description: descriptions[0] ?? key,
+          payee: '',
+          status: 'unclear' as const,
+        }));
+      const payees = [...guesses, ...others].map((p) => ({ ...p, fallback: titleCase(p.key) }));
+      return { payees, names, problem };
+    },
+
+    /** Save reviewed names to config/payees.csv. */
+    async names(body: unknown): Promise<{ added: number }> {
+      const reviewed = Names.parse(body).payees.map(({ key, payee, example }) => ({
+        key,
+        payee: payee.replace(/\s+/g, ' ').trim() || titleCase(key),
+        example,
+        check: '',
+      }));
+      return { added: addPayees(reviewed, payeesPath) };
+    },
+
+    /** What importing would do. */
+    async preview(body: unknown): Promise<Preview> {
+      const ready = read(Files.parse(body));
+      return budgetJob(async () => describe(ready, await planImport(ready)));
+    },
+
+    /** Import, unless that would do something else than the preview with this version said. */
+    async import(body: unknown): Promise<ImportOutcome> {
+      const { version, ...files } = Import.parse(body);
+      const ready = read(files);
+      return budgetJob(async () => {
+        const plan = describe(ready, await planImport(ready));
+        if (plan.version !== version) {
+          return { changed: plan };
+        }
+        let result: ImportResult;
+        try {
+          result = await applyImport(ready);
+        } catch (error) {
+          const done = error instanceof ImportError ? error.result.accounts : [];
+          throw done.length > 0
+            ? new Error(
+                `${(error as Error).message}\nOnly these accounts were imported: ` +
+                  done.map(({ account }) => account).join(', '),
+              )
+            : error;
+        }
+        const interest: { account: string; months: string[] }[] = [];
+        for (const due of touchedInterestAccounts(ready)) {
+          const months = await interestDue(due);
+          if (months.length > 0) {
+            interest.push({ account: due.account, months });
+          }
+        }
+        return { imported: describe(ready, result), interest };
+      });
+    },
+
+    /** Record a month's interest from a statement. */
+    async interest(body: unknown): Promise<RecordedInterest> {
+      const { account, month, amount } = Interest.parse(body);
+      const category = loadConfig().statementInterest[account];
+      if (!category) {
+        throw new Error(`config/accounts.json has no statementInterest for ${account}`);
+      }
+      const cents = parseCents(amount);
+      return budgetJob(async () => {
+        if (!(await interestDue({ account, category })).includes(month)) {
+          throw new Error(`${account} already has interest for ${month}`);
+        }
+        return addInterest({ account, category }, month, cents);
+      });
+    },
+  };
+}

@@ -1,5 +1,5 @@
 import * as api from '@actual-app/api';
-import { previousMonth } from './util/dates.ts';
+import { previousMonth } from '../util/dates.ts';
 
 /**
  * The last month a year's summary covers: number `through` if given, otherwise

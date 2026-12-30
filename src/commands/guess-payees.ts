@@ -1,17 +1,15 @@
 import { withBudget } from '../actual/client.ts';
 import { defaultLlmProvider, type LlmProvider } from '../config.ts';
 import { withLlm } from '../llm/llm.ts';
+import { facts, print, styled, table } from '../util/output.ts';
 import {
   budgetPayees,
-  guessPayees,
-  inReviewOrder,
-  nameFromBudget,
+  nameNewPayees,
   namesInUse,
   type PayeeGuess,
   unnamedPayees,
-} from '../payee-guesses.ts';
-import { addPayees, payeeRows } from '../payees.ts';
-import { facts, print, styled, table } from '../util/output.ts';
+} from '../workflow/payee-guesses.ts';
+import { addPayees, payeeRows } from '../workflow/payees.ts';
 import { readBankFiles } from './import.ts';
 
 const CHECK: Record<PayeeGuess['status'], string> = {
@@ -51,19 +49,15 @@ export async function guessAndSavePayees(
     return;
   }
   const budget = await withBudget(budgetPayees);
-  const names = namesInUse(ready.payees.values(), budget);
-  const { named, others } = nameFromBudget(asked, budget, names);
-  const guesses = inReviewOrder([
-    ...(others.length > 0
-      ? await withLlm(provider, options.model, (llm) =>
-          guessPayees(others, llm, {
-            existing: names,
-            report: (message) => console.error(message),
-          }),
-        )
-      : []),
-    ...named,
-  ]);
+  const { guesses, unanswered, error } = await nameNewPayees(asked, {
+    budget,
+    names: namesInUse(ready.payees.values(), budget),
+    withLlm: (fn) => withLlm(provider, options.model, fn),
+    report: (message) => console.error(message),
+  });
+  if (error) {
+    throw error;
+  }
   const added = options.dryRun
     ? 0
     : addPayees(
@@ -75,7 +69,6 @@ export async function guessAndSavePayees(
         })),
       );
   const unclear = guesses.filter(({ status }) => status === 'unclear').length;
-  const skipped = asked.length - guesses.length;
   print(
     options.dryRun ? 'Dry run: nothing will change.' : '',
     guesses.length > 0
@@ -94,7 +87,10 @@ export async function guessAndSavePayees(
         'Need a name',
         [...(unclear > 0 ? [`${unclear} of these`] : []), ...(blank > 0 ? [stillBlank] : [])],
       ],
-      ['Skipped', skipped > 0 ? `${skipped} that got no answer; run this again` : []],
+      [
+        'Skipped',
+        unanswered.length > 0 ? `${unanswered.length} that got no answer; run this again` : [],
+      ],
     ]),
   );
 }

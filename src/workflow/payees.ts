@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CONFIG_DIR } from './config.ts';
-import { csvLine, parseCsv, readCsvFile, withoutRows } from './util/csv.ts';
+import { CONFIG_DIR } from '../config.ts';
+import { csvLine, parseCsv, readCsvFile, withoutRows } from '../util/csv.ts';
 
 const PAYEES_PATH = join(CONFIG_DIR, 'payees.csv');
 

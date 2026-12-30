@@ -1,6 +1,6 @@
 /**
  * @import { ImportOutcome, NewPayees, PayeeToName, Preview, RecordedInterest } from '../import-api.ts'
- * @import { ImportedRow } from '../../import.ts'
+ * @import { ImportedRow } from '../../workflow/import.ts'
  */
 
 /** @type {<T extends Element>(selector: string) => T} */

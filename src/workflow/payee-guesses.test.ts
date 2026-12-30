@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as api from '@actual-app/api';
-import { withTestBudget } from './actual/test-budget.ts';
+import { withTestBudget } from '../actual/test-budget.ts';
+import { Llm } from '../llm/llm.ts';
 import { readImport } from './import.ts';
-import { Llm } from './llm/llm.ts';
 import {
   budgetPayees,
   guessPayees,
   inReviewOrder,
   nameFromBudget,
+  nameNewPayees,
   namesInUse,
   unnamedPayees,
 } from './payee-guesses.ts';
@@ -142,4 +143,38 @@ test("payees get the name that the budget's transactions agree on", async () => 
       ['PAYPAL', 'CAFE', 'AUTOPAY', 'NEW'],
     );
   });
+});
+
+test('new payees are named from the budget, then by the LLM, even if that fails', async () => {
+  const { prompts, llm } = answering({ ZOO: 'City Zoo' });
+  const options = {
+    budget: { names: ['Muji'], byKey: new Map([['MUJI', 'Muji']]) },
+    names: ['Muji'],
+    unclear: new Set(['WC*VSO']),
+  };
+  const payees = ['WC*VSO', 'MUJI', 'ZOO', 'NO ANSWER'].map(payee);
+  const named = await nameNewPayees(payees, { ...options, withLlm: (fn) => fn(llm) });
+  assert.deepEqual(
+    named.guesses.map((g) => [g.key, g.payee, g.status]),
+    [
+      ['ZOO', 'City Zoo', 'new'],
+      ['MUJI', 'Muji', 'past'],
+    ],
+  );
+  assert.deepEqual(
+    named.unanswered.map((p) => p.key),
+    ['WC*VSO', 'NO ANSWER'],
+  );
+  assert.doesNotMatch(prompts.join(), /key="(MUJI|WC\*VSO)"/);
+
+  const failed = await nameNewPayees(payees, {
+    ...options,
+    withLlm: () => Promise.reject(new Error('not signed in')),
+  });
+  assert.equal(failed.error?.message, 'not signed in');
+  assert.deepEqual(
+    failed.guesses.map((g) => g.key),
+    ['MUJI'],
+  );
+  assert.equal(failed.unanswered.length, 3);
 });

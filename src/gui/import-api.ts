@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AccountsConfig } from '../config.ts';
+import type { Llm } from '../llm/llm.ts';
+import { parseCents } from '../util/money.ts';
 import {
   applyImport,
   ImportError,
@@ -9,20 +11,18 @@ import {
   type ReadyImport,
   readImport,
   touchedInterestAccounts,
-} from '../import.ts';
-import { addInterest, interestDue } from '../interest.ts';
-import type { Llm } from '../llm/llm.ts';
+} from '../workflow/import.ts';
+import { addInterest, interestDue } from '../workflow/interest.ts';
 import {
   budgetPayees,
-  guessPayees,
   inReviewOrder,
   nameFromBudget,
+  nameNewPayees,
   namesInUse,
   type PayeeGuess,
   unnamedPayees,
-} from '../payee-guesses.ts';
-import { addPayees, payeeMap, payeeRows, titleCase } from '../payees.ts';
-import { parseCents } from '../util/money.ts';
+} from '../workflow/payee-guesses.ts';
+import { addPayees, payeeMap, payeeRows, titleCase } from '../workflow/payees.ts';
 
 /** What the page's calls work with. */
 export interface GuiContext {
@@ -149,35 +149,23 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
       }
       const budget = await budgetJob(budgetPayees);
       const names = namesInUse(ready.payees.values(), budget);
-      const { named, others } = nameFromBudget(unnamed, budget, names);
-      // The LLM couldn't tell the ones listed without a name before.
-      const listed = new Set(payeeRows(payeesPath).map(({ key }) => key));
-      const asked = others.filter(({ key }) => !listed.has(key));
-      let guesses: PayeeGuess[] = [];
-      let problem: string | undefined;
-      if (asked.length > 0) {
-        try {
-          guesses = await withLlm((llm) =>
-            guessPayees(asked, llm, { existing: names, report: () => {} }),
-          );
-        } catch (error) {
-          problem = (error as Error).message;
-        }
-      }
-      const guessed = new Set(guesses.map(({ key }) => key));
-      const unclear = others
-        .filter(({ key }) => !guessed.has(key))
-        .map(({ key, descriptions }) => ({
-          key,
-          description: descriptions[0] ?? key,
-          payee: '',
-          status: 'unclear' as const,
-        }));
-      const payees = inReviewOrder([...guesses, ...named, ...unclear]).map((p) => ({
+      const { guesses, unanswered, error } = await nameNewPayees(unnamed, {
+        budget,
+        names,
+        withLlm,
+        unclear: new Set(payeeRows(payeesPath).map(({ key }) => key)),
+      });
+      const unclear = unanswered.map(({ key, descriptions }) => ({
+        key,
+        description: descriptions[0] ?? key,
+        payee: '',
+        status: 'unclear' as const,
+      }));
+      const payees = inReviewOrder([...guesses, ...unclear]).map((p) => ({
         ...p,
         fallback: titleCase(p.key),
       }));
-      return { payees, names, problem };
+      return { payees, names, problem: error?.message };
     },
 
     /** What importing would do. */

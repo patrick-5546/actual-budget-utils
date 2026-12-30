@@ -1,8 +1,8 @@
 import * as api from '@actual-app/api';
+import type { Llm } from '../llm/llm.ts';
+import { inBatches } from '../util/batches.ts';
 import type { ReadyImport } from './import.ts';
-import type { Llm } from './llm/llm.ts';
 import { payeeKey } from './payees.ts';
-import { inBatches } from './util/batches.ts';
 
 /** One question names this many, so one business gets one name; with many more, LLMs skip some. */
 const GROUP = 200;
@@ -185,4 +185,41 @@ export async function guessPayees(
     });
   });
   return guesses;
+}
+
+/**
+ * Name payees from the budget's past transactions, then by asking the LLM about
+ * the others. If the LLM fails, the budget's names still come back.
+ */
+export async function nameNewPayees(
+  payees: readonly UnnamedPayee[],
+  options: {
+    budget: BudgetPayees;
+    /** The names in use, as `namesInUse` lists them. */
+    names: readonly string[];
+    withLlm: (fn: (llm: Llm) => Promise<PayeeGuess[]>) => Promise<PayeeGuess[]>;
+    /** Keys that the LLM couldn't tell before, so it isn't asked about them. */
+    unclear?: ReadonlySet<string>;
+    /** Gets a message about each step. */
+    report?: (message: string) => void;
+  },
+): Promise<{ guesses: PayeeGuess[]; unanswered: UnnamedPayee[]; error?: Error }> {
+  const { budget, names, withLlm, unclear, report = () => {} } = options;
+  const { named, others } = nameFromBudget(payees, budget, names);
+  const asked = others.filter(({ key }) => !unclear?.has(key));
+  let guesses: PayeeGuess[] = [];
+  let error: Error | undefined;
+  if (asked.length > 0) {
+    try {
+      guesses = await withLlm((llm) => guessPayees(asked, llm, { existing: names, report }));
+    } catch (thrown) {
+      error = thrown as Error;
+    }
+  }
+  const answered = new Set(guesses.map(({ key }) => key));
+  return {
+    guesses: inReviewOrder([...guesses, ...named]),
+    unanswered: others.filter(({ key }) => !answered.has(key)),
+    ...(error ? { error } : {}),
+  };
 }

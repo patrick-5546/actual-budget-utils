@@ -1,7 +1,12 @@
 import { withBudget } from '../actual/client.ts';
 import { formatCents } from '../util/money.ts';
 import { type Cell, type Column, facts, print, styled, table } from '../util/output.ts';
-import { lastSummaryMonth, type Summary, type Totals, yearSummary } from '../year-summary.ts';
+import {
+  lastSummaryMonth,
+  type Summary,
+  type Totals,
+  yearSummary,
+} from '../workflow/year-summary.ts';
 
 function printSummary(title: string, { groups, total, income, invested }: Summary): void {
   const amount = (name: string): Column => ({ title: name, align: 'right' });

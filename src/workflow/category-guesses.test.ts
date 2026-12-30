@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as api from '@actual-app/api';
-import { withTestBudget } from './actual/test-budget.ts';
-import { findUncategorized, guessCategories, saveCategories } from './guesses.ts';
-import { Llm } from './llm/llm.ts';
+import { withTestBudget } from '../actual/test-budget.ts';
+import { Llm } from '../llm/llm.ts';
+import { findUncategorized, guessCategories, saveCategories } from './category-guesses.ts';
 
 /** An LLM that answers by payee, reading the prompt as a real one would. */
 const answering = (byPayee: Record<string, string>) => {

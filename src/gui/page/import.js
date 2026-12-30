@@ -573,12 +573,16 @@ function showDone({ imported, interest }) {
     h(
       'div',
       { className: 'actions' },
-      button('Import more files', () => {
-        files = [];
-        naming = [];
-        since = suggestedSince();
-        showFiles();
-      }),
+      button(
+        'Import more files',
+        () => {
+          files = [];
+          naming = [];
+          since = suggestedSince();
+          showFiles();
+        },
+        '',
+      ),
     ),
   );
 }

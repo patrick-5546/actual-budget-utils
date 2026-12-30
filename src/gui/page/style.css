@@ -209,6 +209,7 @@ input:not([type="checkbox"], [type="file"]) {
 }
 
 .interest {
+  font-variant-numeric: tabular-nums;
   display: flex;
   gap: 0.75rem;
   margin: 0.5rem 0;

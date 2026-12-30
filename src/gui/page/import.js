@@ -249,7 +249,7 @@ const LABELS = {
     label: 'From Actual',
     meaning:
       'Your past transactions with this bank description have this payee. To change it, rename ' +
-      'the payee in Actual, then click Continue.',
+      "the payee in Actual, and in config/payees.csv if it's there, then click Continue.",
   },
   blank: {
     label: 'Left blank',

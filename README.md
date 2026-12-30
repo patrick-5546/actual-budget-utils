@@ -49,6 +49,8 @@ is `migration/` (old Firefly III data); none of it may be committed.
 - `config/payees.csv` names payees: each row maps a payee key (the bank
   description without store numbers and codes) to the payee name. A key
   that isn't listed, or has no name, is used as the name, in title case.
+  If you rename a payee in Actual, rename it here too, or the next import
+  brings the old name back.
   `guess-payees` adds rows; any columns but `key` and `payee` are only for you.
 - `config/category_hints.md` is free-form guidance for `guess-categories`.
 

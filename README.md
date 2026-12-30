@@ -107,7 +107,8 @@ copy of the files.
    transaction without an import id, if one has the same amount within a week.
    The same payee is preferred, but not required. If the bank has since
    reworded a row, its derived id changes and it looks new, so check the rows
-   that the preview says may already be in.
+   that the preview says may already be in. If one is a duplicate, import it
+   and delete the new copy in Actual; it won't come back.
 
    Interest that only a statement shows, such as PayPal Savings', comes from
    you: when an import touches an account listed under `statementInterest` in

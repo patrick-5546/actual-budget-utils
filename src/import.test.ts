@@ -274,7 +274,7 @@ test('a plan shows a row that matches a transfer as that transfer', async () => 
 });
 
 test('a plan points out a new row that the bank may have reworded', async () => {
-  await withTestBudget({ accounts: ['Card'], categories: ['Gifts'] }, async () => {
+  await withTestBudget({ accounts: ['Card'], categories: ['Gifts'] }, async ({ accounts }) => {
     const plain = { config: { ...config, statementInterest: {} }, payees };
     await applyImport(readImport([chase('1234', carWash, grocery)], plain));
     const reworded = carWash.replace('CAR WASH', 'CAR WASH PHONE NUMBER');
@@ -289,5 +289,14 @@ test('a plan points out a new row that the bank may have reworded', async () => 
       ],
       'a purchase that is in the files itself is not a duplicate',
     );
+
+    const again = readImport([chase('1234', reworded)], plain);
+    await applyImport(again);
+    const card = accounts.get('Card') as string;
+    const onDay = () => api.getTransactions(card, '2026-06-04', '2026-06-04');
+    const copy = (await onDay()).find((t) => t.imported_payee === 'CAR WASH PHONE NUMBER');
+    await api.deleteTransaction(copy?.id as string);
+    assert.deepEqual(statuses(await applyImport(again)), [['Card', 'imported']]);
+    assert.equal((await onDay()).length, 1, 'a deleted copy does not come back');
   });
 });

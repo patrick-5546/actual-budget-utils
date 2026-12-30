@@ -505,6 +505,17 @@ function renderPreview(preview, notice) {
           ),
         ]
       : []),
+    ...(preview.accounts.some(({ rows }) => rows.some((row) => row.sameAs))
+      ? [
+          h(
+            'p',
+            {},
+            'A new row with the same date and amount as a transaction already in the budget may ' +
+              'be a duplicate. If it is, import it and delete the new copy in Actual. The old one ' +
+              "has your category and notes, and the new one won't be imported again.",
+          ),
+        ]
+      : []),
     ...(imported > 0
       ? [h('label', { className: 'check' }, showImported, `Show the ${imported} already in`)]
       : []),

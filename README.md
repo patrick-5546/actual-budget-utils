@@ -63,7 +63,9 @@ copy of the files.
 
 1. Download each bank's CSV into one folder, from a week before your last
    import through today. Don't open and re-save the files in Excel; it changes
-   the date format and the importer refuses the file.
+   the date format and the importer refuses the file. Include every card you
+   paid from a bank account. Without its file, a payment can be added as
+   spending, then again as a transfer when you import the card later.
    - PayPal: **Activity → Download**, with **Transaction type: Balance
      affecting**. The other reports include authorizations that move no money.
    - Wealthfront: the cash account's activity; its `Transfer` rows to
@@ -101,8 +103,9 @@ copy of the files.
 
    Re-importing a file adds nothing: each row gets a stable import id (the
    bank's own, or one derived from its date, amount, description and position
-   among identical rows). Without one, Actual matches a row to an existing
-   transaction with the same amount within a week.
+   among identical rows). A row that's new to the budget is matched to a
+   transaction without an import id, if one has the same amount within a week.
+   The same payee is preferred, but not required.
 
    Interest that only a statement shows, such as PayPal Savings', comes from
    you: when an import touches an account listed under `statementInterest` in

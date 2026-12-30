@@ -34,7 +34,7 @@ setup:
 	$(NPM) ci
 
 doctor:
-	@for tool in node npm rumdl typos actionlint zizmor; do \
+	@for tool in node npm rumdl typos arbitre; do \
 		printf '%-11s ' "$$tool"; "$$tool" --version 2>/dev/null | head -n 1 || echo "not found"; \
 	done
 	@printf '%-11s ' biome; $(BIN)/biome --version 2>/dev/null || echo "not found (run make setup)"
@@ -56,8 +56,7 @@ lint-spell:
 	typos
 
 lint-gha:
-	actionlint
-	zizmor .
+	arbitre
 
 format: format-ts format-md
 

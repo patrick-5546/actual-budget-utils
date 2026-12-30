@@ -68,7 +68,7 @@ export class ClaudeLlm implements Llm {
   #outputTokens = 0;
   #costUsd = 0;
 
-  constructor(model = 'opus') {
+  constructor(model = 'haiku') {
     this.model = model;
   }
 

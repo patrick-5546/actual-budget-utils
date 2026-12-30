@@ -1,6 +1,6 @@
 import * as api from '@actual-app/api';
 import { type Target, withBudget } from '../actual/client.ts';
-import { type LlmProvider, llmProvider, loadCategoryHints } from '../config.ts';
+import { defaultLlmProvider, type LlmProvider, loadCategoryHints } from '../config.ts';
 import { askJson, type Llm, withLlm } from '../llm/llm.ts';
 import { feePurchase, isForeignFee, refundPurchase } from '../purchases.ts';
 import { inBatches } from '../util/batches.ts';
@@ -88,7 +88,7 @@ export async function guessCategories(options: {
   listModels?: boolean;
   local?: string;
 }): Promise<void> {
-  const provider = llmProvider(options.llm);
+  const provider = options.llm ?? defaultLlmProvider();
   if (options.listModels) {
     await withLlm(provider, options.model, async (llm) => {
       const models: string[][] = [];

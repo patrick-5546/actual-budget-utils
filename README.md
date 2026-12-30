@@ -15,27 +15,19 @@ node src/cli.ts doctor                   # checks the settings below
 
 ### `.env`
 
-| Variable                   | What it is                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------- |
-| `ACTUAL_SERVER_URL`        | The Actual server's URL.                                                              |
-| `ACTUAL_API`               | A budget-scoped API key: in the budget, **Settings → General → Security → API keys**. |
-| `ACTUAL_KEY`               | The budget's end-to-end encryption password. Keep a copy in a password manager.       |
-| `ACTUAL_SYNC_ID`           | The budget's sync ID: **Settings → Show advanced settings → Sync ID**.                |
-| `LLM`, `CLAUDE_CONFIG_DIR` | Optional: the LLM that guesses categories, described below.                           |
+| Variable            | What it is                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `ACTUAL_SERVER_URL` | The Actual server's URL.                                                              |
+| `ACTUAL_API`        | A budget-scoped API key: in the budget, **Settings → General → Security → API keys**. |
+| `ACTUAL_KEY`        | The budget's end-to-end encryption password. Keep a copy in a password manager.       |
+| `ACTUAL_SYNC_ID`    | The budget's sync ID: **Settings → Show advanced settings → Sync ID**.                |
+| `LLM`               | The LLM that guesses categories: `claude` or `copilot`.                               |
 
 `guess-categories` sends transactions to the LLM that `LLM` picks, through its
 command-line tool's login:
 
-- `copilot` (the default): the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli).
-
-- `claude`: [Claude Code](https://code.claude.com/docs/en/setup), signed in with
-  `claude auth login`. To use another account than your usual one, set
-  `CLAUDE_CONFIG_DIR` to a new folder's absolute path, both in `.env` and when
-  signing in:
-
-  ```sh
-  CLAUDE_CONFIG_DIR=~/.claude-personal claude auth login
-  ```
+- `claude` (the default): [Claude Code](https://code.claude.com/docs/en/setup).
+- `copilot`: the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli).
 
 ### Private configuration
 

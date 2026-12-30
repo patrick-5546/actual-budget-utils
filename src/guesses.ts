@@ -187,12 +187,7 @@ export interface Choice {
  * categorized in the meantime. Returns how many were saved. Needs an open budget.
  */
 export async function saveCategories(choices: readonly Choice[]): Promise<number> {
-  // Visible categories last, so they win over a hidden one of the same name.
-  const categoryId = new Map(
-    (await api.getCategories())
-      .sort((a, b) => Number(b.hidden ?? false) - Number(a.hidden ?? false))
-      .map((c) => [c.name, c.id]),
-  );
+  const categoryId = new Map((await api.getCategories()).map((c) => [c.name, c.id]));
   const uncategorized = new Map(
     (await onBudgetTransactions()).filter((t) => !t.category).map((t) => [t.id, t]),
   );

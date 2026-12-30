@@ -42,7 +42,10 @@ test('guesses are found, made and saved', async () => {
         add('2026-06-04', -700, 'Mystery'),
         add('2026-06-05', -800, 'Oddity'),
       ]);
+      // Not one to guess, but its purchases' fees and refunds still get it.
+      await api.updateCategory(categories.get('Travel') as string, { hidden: true });
       const found = await findUncategorized();
+      assert.ok(found.categories.includes('Groceries') && !found.categories.includes('Travel'));
       assert.equal(found.transactions.length, 5);
       assert.equal(found.all.length, 6);
       assert.equal((await findUncategorized('2026-06-04')).transactions.length, 2);

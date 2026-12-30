@@ -81,13 +81,13 @@ function printResult({ venmoNotes, leftOut }: ReadyImport, result: ImportResult)
         account,
         countCell(count(rows, 'new'), 'bold'),
         countCell(count(rows, 'matched')),
-        countCell(count(rows, 'unchanged')),
+        countCell(count(rows, 'imported')),
       ]),
       [
         'Total',
         String(count(all, 'new')),
         String(count(all, 'matched')),
-        String(count(all, 'unchanged')),
+        String(count(all, 'imported')),
       ],
     ),
     facts([

@@ -121,11 +121,18 @@ test('an import does what its plan said, and importing again adds nothing', asyn
 
       const again = await applyImport(ready);
       assert.deepEqual(statuses(again), [
-        ['Card', 'unchanged', 'unchanged'],
-        ['Gift Card', 'unchanged'],
+        ['Card', 'imported', 'imported'],
+        ['Gift Card', 'imported'],
       ]);
       assert.equal(again.categorized, 0);
       assert.equal((await all()).length, 2);
+
+      // Rows stay imported when Actual has something to update on them.
+      const [groceries, wash] = await all();
+      await api.updateTransaction(groceries?.id as string, { notes: '' });
+      await api.updateTransaction(wash?.id as string, { cleared: false });
+      assert.deepEqual(statuses(await applyImport(ready))[0], ['Card', 'imported', 'imported']);
+      assert.ok((await all()).every((t) => t.cleared));
     },
   );
 });

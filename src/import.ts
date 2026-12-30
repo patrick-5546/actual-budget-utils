@@ -183,9 +183,13 @@ export interface ImportedRow {
   /** The payee's name, or the other account of a transfer. */
   payee: string;
   notes: string | null;
-  /** `matched` updates a transaction that was in the budget without this row's import id. */
-  status: 'new' | 'matched' | 'unchanged';
-  /** The transaction a matched row updates. */
+  /**
+   * `matched` links the row to a transaction that didn't have its import id.
+   * `imported` rows are already in the budget; importing can still update
+   * their transaction, e.g. with the category of a new rule.
+   */
+  status: 'new' | 'matched' | 'imported';
+  /** The transaction a matched row is linked to. */
   existing?: { date: string; payee: string; notes: string | null };
 }
 
@@ -294,20 +298,26 @@ async function run(ready: ReadyImport, dryRun: boolean): Promise<ImportResult> {
 type Found = Awaited<ReturnType<typeof api.importTransactions>>['updatedPreview'][number];
 
 function importedRow(
-  { row, transferTo, notes }: Pending,
+  { row, importedId, transferTo, notes }: Pending,
   found: Found | undefined,
   payees: ReadonlyMap<string, string>,
 ): ImportedRow {
-  const existing = found?.existing as
-    | { date: string; payee_name?: string | null; notes?: string | null }
+  const updated = found?.existing as
+    | {
+        date: string;
+        imported_id?: string | null;
+        payee_name?: string | null;
+        notes?: string | null;
+      }
     | undefined;
+  const existing = updated && updated.imported_id !== importedId ? updated : undefined;
   return {
     date: row.date,
     amount: row.amount,
     description: row.payee,
     payee: transferTo ?? payeeName(row.payee, payees),
     notes,
-    status: !found ? 'new' : existing ? 'matched' : 'unchanged',
+    status: !found ? 'new' : existing ? 'matched' : 'imported',
     ...(existing
       ? {
           existing: {

@@ -14,6 +14,7 @@ import {
   touchedInterestAccounts,
 } from '../import.ts';
 import { addInterest, type InterestAccount, interestDue } from '../interest.ts';
+import { unnamedPayees } from '../payee-guesses.ts';
 import { payeeMap } from '../payees.ts';
 import { csvFilesIn } from '../util/csv.ts';
 import { formatCents, parseCents } from '../util/money.ts';
@@ -73,7 +74,9 @@ export async function importFiles(
   });
 }
 
-function printResult({ venmoNotes, leftOut }: ReadyImport, result: ImportResult): void {
+function printResult(ready: ReadyImport, result: ImportResult): void {
+  const { venmoNotes, leftOut } = ready;
+  const unnamed = unnamedPayees(ready).length;
   const count = (rows: readonly ImportedRow[], status: ImportedRow['status']) =>
     rows.filter((row) => row.status === status).length;
   const all = result.accounts.flatMap(({ rows }) => rows);
@@ -106,6 +109,12 @@ function printResult({ venmoNotes, leftOut }: ReadyImport, result: ImportResult)
       [
         'Venmo notes',
         venmoNotes ? `${venmoNotes.copied} of ${venmoNotes.total} copied onto bank rows` : [],
+      ],
+      [
+        'Payees',
+        unnamed > 0
+          ? `${unnamed} without a name in config/payees.csv; guess-payees can add them before an import`
+          : [],
       ],
       ['Left out', countLines(leftOut)],
     ]),

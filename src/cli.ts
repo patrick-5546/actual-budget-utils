@@ -33,9 +33,8 @@ program
   .addOption(
     new Option('--llm <name>', 'instead of the one LLM in .env picks').choices(LLM_PROVIDERS),
   )
-  .option('--model <id>', "instead of the LLM's default model")
+  .option('--model <id>', "instead of the LLM's default; its /model command lists them")
   .option('--dry-run', 'print the guesses without changing anything')
-  .option('--list-models', 'list the models you can use')
   .option('--local <budgetId>', 'use a budget in .cache/local instead of the server one')
   .action(guessCategories);
 

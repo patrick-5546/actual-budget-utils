@@ -1,7 +1,7 @@
 import * as api from '@actual-app/api';
 import { type Target, withBudget } from '../actual/client.ts';
 import { defaultLlmProvider, type LlmProvider, loadCategoryHints } from '../config.ts';
-import { askJson, type Llm, withLlm } from '../llm/llm.ts';
+import { type Llm, withLlm } from '../llm/llm.ts';
 import { feePurchase, isForeignFee, refundPurchase } from '../purchases.ts';
 import { inBatches } from '../util/batches.ts';
 import { formatCents } from '../util/money.ts';
@@ -58,7 +58,7 @@ async function guess(
   console.error(`Asking ${llm.name} about ${rows.length} transactions…`);
   let done = 0;
   await inBatches(rows, { size: BATCH, parallel: PARALLEL_BATCHES }, async (batch) => {
-    const answer = await askJson(llm, prompt(batch, categories));
+    const answer = await llm.askJson(prompt(batch, categories));
     for (const row of batch) {
       const choice = answer[row.id]?.trim() ?? '';
       if (allowed.has(choice)) {
@@ -85,20 +85,9 @@ export async function guessCategories(options: {
   llm?: LlmProvider;
   model?: string;
   dryRun?: boolean;
-  listModels?: boolean;
   local?: string;
 }): Promise<void> {
   const provider = options.llm ?? defaultLlmProvider();
-  if (options.listModels) {
-    await withLlm(provider, options.model, async (llm) => {
-      const models: string[][] = [];
-      for (const model of await llm.listModels()) {
-        models.push([model.id, model.name]);
-      }
-      print(table([{ title: 'Model' }, { title: 'Name' }], models));
-    });
-    return;
-  }
   const target: Target = options.local
     ? { kind: 'local', budgetId: options.local }
     : { kind: 'server' };

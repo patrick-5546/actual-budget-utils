@@ -58,7 +58,7 @@ export function parseCopilotOutput(stdout: string, stderr: string): string {
  */
 export const copilot: Provider = {
   name: 'Copilot',
-  defaultModel: 'gpt-5.6-luna',
+  defaultModel: 'claude-haiku-5.5',
   async ask(prompt, { model, signal }) {
     const home = await mkdtemp(join(tmpdir(), 'actual-utils-copilot-'));
     try {

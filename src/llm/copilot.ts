@@ -1,30 +1,18 @@
 import { approveAll, CopilotClient, RuntimeConnection } from '@microsoft/copilot-sdk';
-import { z } from 'zod';
+import type { Llm } from './llm.ts';
+
+const DEFAULT_MODEL = 'gpt-5.6-luna';
+const TIMEOUT_MS = 180_000;
+const NANO_AIU_PER_AI_CREDIT = 1_000_000_000;
+const USD_PER_AI_CREDIT = 0.01;
 
 /**
  * GitHub Copilot as a JSON-answering LLM, through the Copilot CLI's login (sign
  * in with the `copilot` command first). Each question runs in a fresh session
  * with no tools, so the model only answers from the prompt.
  */
-export const DEFAULT_MODEL = 'gpt-5.6-luna';
-const TIMEOUT_MS = 180_000;
-const NANO_AIU_PER_AI_CREDIT = 1_000_000_000;
-const USD_PER_AI_CREDIT = 0.01;
-
-const StringRecord = z.record(z.string(), z.string());
-
-/** Strip ```json fences that models add despite being asked not to. */
-export function stripJsonFences(text: string): string {
-  let stripped = text.trim();
-  if (stripped.startsWith('```')) {
-    const newline = stripped.indexOf('\n');
-    stripped = newline === -1 ? stripped.slice(3) : stripped.slice(newline + 1);
-    stripped = stripped.replace(/```\s*$/, '');
-  }
-  return stripped.trim();
-}
-
-export class Llm {
+export class CopilotLlm implements Llm {
+  readonly name = 'Copilot';
   readonly #client: CopilotClient;
   readonly model: string;
   #inputTokens = 0;
@@ -37,7 +25,7 @@ export class Llm {
     this.model = model;
   }
 
-  static async start(model = DEFAULT_MODEL): Promise<Llm> {
+  static async start(model = DEFAULT_MODEL): Promise<CopilotLlm> {
     // In its own process, a crash of the Copilot runtime can't take down this
     // one, which may have the budget open.
     const client = new CopilotClient({
@@ -45,15 +33,14 @@ export class Llm {
       runtime: RuntimeConnection.forSpawnedStdio(),
     });
     await client.start();
-    return new Llm(client, model);
+    return new CopilotLlm(client, model);
   }
 
   async listModels(): Promise<{ id: string; name: string }[]> {
     return (await this.#client.listModels()).map((m) => ({ id: m.id, name: m.name }));
   }
 
-  /** Ask for a JSON object of strings (e.g. id → answer) and validate the reply's shape. */
-  async askJson(prompt: string): Promise<Record<string, string>> {
+  async ask(prompt: string): Promise<string> {
     const session = await this.#client.createSession({
       model: this.model,
       permissions: { onRequest: approveAll },
@@ -73,18 +60,12 @@ export class Llm {
       if (!content) {
         throw new Error('Copilot returned no answer');
       }
-      const raw = stripJsonFences(content);
-      try {
-        return StringRecord.parse(JSON.parse(raw));
-      } catch {
-        throw new Error(`Copilot's answer wasn't a JSON object of strings: ${raw.slice(0, 300)}`);
-      }
+      return content;
     } finally {
       await session.disconnect();
     }
   }
 
-  /** The tokens and cost so far, or nothing if no question was answered. */
   usageSummary(): string | undefined {
     if (this.#inputTokens === 0) {
       return undefined;
@@ -101,19 +82,5 @@ export class Llm {
 
   async stop(): Promise<void> {
     await this.#client.stop();
-  }
-}
-
-/** Run `fn` with a started Llm, always stopping the Copilot runtime afterwards. */
-export async function withLlm<T>(model: string, fn: (llm: Llm) => Promise<T>): Promise<T> {
-  const llm = await Llm.start(model);
-  try {
-    return await fn(llm);
-  } finally {
-    const usage = llm.usageSummary();
-    if (usage) {
-      console.error(usage);
-    }
-    await llm.stop();
   }
 }

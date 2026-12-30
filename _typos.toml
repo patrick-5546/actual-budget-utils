@@ -3,5 +3,7 @@
 extend-exclude = ["mise.lock", "package-lock.json"]
 
 [default.extend-words]
+# arbitre, a linter for GitHub workflows.
+arbitre = "arbitre"
 # The Bilt credit card.
 bilt = "bilt"

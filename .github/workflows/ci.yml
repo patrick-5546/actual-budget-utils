@@ -30,7 +30,8 @@ jobs:
         run: npm ci
       - name: Lint and type-check
         env:
-          # zizmor's online audits check the pinned actions against GitHub.
+          # arbitre's online checks look up the pinned actions on GitHub.
+          ARBITRE_ONLINE: "1"
           GH_TOKEN: ${{ github.token }}
         run: make check
       - name: Test

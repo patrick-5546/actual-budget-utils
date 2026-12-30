@@ -6,7 +6,7 @@
 # - CI installs these with jdx/mise-action.
 #
 # See https://mise.jdx.dev/configuration.html
-min_version = "2026.11.8"
+min_version = "2026.12.11"
 
 [settings]
 # Upgrade only to releases at least a week old, as Dependabot's cooldown does:
@@ -20,7 +20,6 @@ lockfile_platforms = ["linux-arm64", "linux-x64", "macos-arm64"]
 node = "lts"
 rumdl = "latest"
 typos = "latest"
-actionlint = "latest"
-# actionlint checks the workflows' shell steps with it.
+arbitre = "latest"
+# arbitre checks the workflows' shell steps with it.
 shellcheck = "latest"
-zizmor = "latest"

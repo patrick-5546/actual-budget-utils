@@ -1,7 +1,7 @@
 import * as api from '@actual-app/api';
 import { type Target, withBudget } from '../actual/client.ts';
-import { loadCategoryHints } from '../config.ts';
-import { type Llm, withLlm } from '../llm/copilot.ts';
+import { defaultLlmProvider, type LlmProvider, loadCategoryHints } from '../config.ts';
+import { type Llm, withLlm } from '../llm/llm.ts';
 import { feePurchase, isForeignFee, refundPurchase } from '../purchases.ts';
 import { inBatches } from '../util/batches.ts';
 import { formatCents } from '../util/money.ts';
@@ -55,7 +55,7 @@ async function guess(
 ): Promise<Map<string, string>> {
   const allowed = new Set(categories);
   const guesses = new Map<string, string>();
-  console.error(`Asking Copilot about ${rows.length} transactions…`);
+  console.error(`Asking ${llm.name} about ${rows.length} transactions…`);
   let done = 0;
   await inBatches(rows, { size: BATCH, parallel: PARALLEL_BATCHES }, async (batch) => {
     const answer = await llm.askJson(prompt(batch, categories));
@@ -74,7 +74,7 @@ async function guess(
 }
 
 /**
- * Ask Copilot to categorize the transactions that rules left uncategorized,
+ * Ask the LLM to categorize the transactions that rules left uncategorized,
  * then set each guess and tag it #ai-guess so it can be reviewed in Actual
  * (filter on the tag). A foreign transaction fee gets its purchase's category
  * instead, tagged only when that category is a guess too; a refund gets its
@@ -82,21 +82,12 @@ async function guess(
  */
 export async function guessCategories(options: {
   since?: string;
-  model: string;
+  llm?: LlmProvider;
+  model?: string;
   dryRun?: boolean;
-  listModels?: boolean;
   local?: string;
 }): Promise<void> {
-  if (options.listModels) {
-    await withLlm(options.model, async (llm) => {
-      const models: string[][] = [];
-      for (const model of await llm.listModels()) {
-        models.push([model.id, model.name]);
-      }
-      print(table([{ title: 'Model' }, { title: 'Name' }], models));
-    });
-    return;
-  }
+  const provider = options.llm ?? defaultLlmProvider();
   const target: Target = options.local
     ? { kind: 'local', budgetId: options.local }
     : { kind: 'server' };
@@ -146,7 +137,7 @@ export async function guessCategories(options: {
     const asked = candidates.filter((row) => !purchases.has(row.id));
     const guesses =
       asked.length > 0
-        ? await withLlm(options.model, (llm) =>
+        ? await withLlm(provider, options.model, (llm) =>
             guess(
               llm,
               asked,

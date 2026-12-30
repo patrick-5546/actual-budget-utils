@@ -46,6 +46,15 @@ export function actualEnv(): ActualEnv {
   return parseEnv(ActualEnv, 'the Actual server');
 }
 
+export const LLM_PROVIDERS = ['claude', 'copilot'] as const;
+export type LlmProvider = (typeof LLM_PROVIDERS)[number];
+
+/** The LLM that `LLM` in .env picks. */
+export function defaultLlmProvider(): LlmProvider {
+  return parseEnv(z.object({ LLM: z.enum(LLM_PROVIDERS).default('claude') }), 'guess-categories')
+    .LLM;
+}
+
 /**
  * `config/accounts.json` maps each bank file's account key to an Actual
  * account name. Keys are `<bank>` for banks with one account, or

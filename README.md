@@ -21,9 +21,13 @@ node src/cli.ts doctor                   # checks the settings below
 | `ACTUAL_API`        | A budget-scoped API key: in the budget, **Settings → General → Security → API keys**. |
 | `ACTUAL_KEY`        | The budget's end-to-end encryption password. Keep a copy in a password manager.       |
 | `ACTUAL_SYNC_ID`    | The budget's sync ID: **Settings → Show advanced settings → Sync ID**.                |
+| `LLM`               | The LLM that guesses categories: `claude` or `copilot`.                               |
 
-`guess-categories` uses the signed-in [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)
-account.
+`guess-categories` sends transactions to the LLM that `LLM` picks, through its
+command-line tool's login:
+
+- `claude` (the default): [Claude Code](https://code.claude.com/docs/en/setup).
+- `copilot`: the [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli).
 
 ### Private configuration
 
@@ -83,7 +87,7 @@ is `migration/` (old Firefly III data); none of it may be committed.
    asks again next time, 0 records none) and adds it on the month's last day,
    then prints the balance to compare with the statement.
 
-3. Let Copilot categorize what the rules left uncategorized, then review the
+3. Let the LLM categorize what the rules left uncategorized, then review the
    guesses in Actual by searching `#ai-guess`. A foreign transaction fee
    instead gets the category of the purchase it was charged on (3% of it, on
    the same card). A refund gets the category of the purchase it returns (same

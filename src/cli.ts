@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { styleText } from 'node:util';
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 import { doctor } from './commands/doctor.ts';
 import { guessCategories } from './commands/guess-categories.ts';
 import { importFiles } from './commands/import.ts';
 import { yearSummary } from './commands/year-summary.ts';
-import { DEFAULT_MODEL } from './llm/copilot.ts';
+import { LLM_PROVIDERS } from './config.ts';
 
 const program = new Command('actual-utils')
   .description('Import, categorize and summarize transactions in Actual Budget.')
@@ -28,11 +28,13 @@ program
 
 program
   .command('guess-categories')
-  .description('ask Copilot to categorize uncategorized transactions, tagged #ai-guess for review')
+  .description('ask an LLM to categorize uncategorized transactions, tagged #ai-guess for review')
   .option('--since <date>', 'only transactions from YYYY-MM-DD on')
-  .option('--model <id>', 'Copilot model', DEFAULT_MODEL)
+  .addOption(
+    new Option('--llm <name>', 'instead of the one LLM in .env picks').choices(LLM_PROVIDERS),
+  )
+  .option('--model <id>', "instead of the LLM's default; its /model command lists them")
   .option('--dry-run', 'print the guesses without changing anything')
-  .option('--list-models', 'list the Copilot models you can use')
   .option('--local <budgetId>', 'use a budget in .cache/local instead of the server one')
   .action(guessCategories);
 

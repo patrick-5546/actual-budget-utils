@@ -145,6 +145,20 @@ const button = (
   className = 'primary',
 ) => h('button', { type: 'button', className, onclick }, text);
 
+/**
+ * What the labels in a table mean, by their class.
+ * @param {Record<string, { label: string, meaning: string }>} labels
+ */
+const key = (labels) =>
+  h(
+    'dl',
+    { className: 'key' },
+    ...Object.entries(labels).flatMap(([kind, { label, meaning }]) => [
+      h('dt', { className: `badge ${kind}` }, label),
+      h('dd', {}, meaning),
+    ]),
+  );
+
 // 1. Files
 
 function showFiles() {
@@ -320,14 +334,7 @@ function showNames(llmProblem) {
       {},
       'Check the suggested names, and change any that are wrong. Importing saves them for next time.',
     ),
-    h(
-      'dl',
-      { className: 'key' },
-      ...Object.entries(LABELS).flatMap(([kind, { label, meaning }]) => [
-        h('dt', { className: `badge ${kind}` }, label),
-        h('dd', {}, meaning),
-      ]),
-    ),
+    key(LABELS),
     h('datalist', { id: 'names' }, ...[...known.values()].map((value) => h('option', { value }))),
     table(['Bank description', 'Name', ''], rows),
     h(
@@ -370,7 +377,21 @@ async function showPreview() {
   renderPreview(preview);
 }
 
-const STATUS = { new: 'New', matched: 'Matched', imported: 'Already in' };
+const STATUS = {
+  new: {
+    label: 'New',
+    meaning:
+      'Will be added. If the category is empty, you or the LLM can fill it in afterwards. A card ' +
+      "payment that isn't a transfer needs that card's file in the same import.",
+  },
+  matched: {
+    label: 'Matched',
+    meaning:
+      'Already in the budget, usually as the other side of a transfer. It keeps its payee and ' +
+      'category. Check that they fit, because a match can be on amount alone.',
+  },
+  imported: { label: 'Already in', meaning: "Imported before, so it isn't added again." },
+};
 
 const count = (/** @type {Preview} */ { accounts }, /** @type {ImportedRow['status']} */ wanted) =>
   accounts.flatMap(({ rows }) => rows).filter((row) => row.status === wanted).length;
@@ -383,7 +404,7 @@ function previewRow(row) {
   return h(
     'tr',
     { className: row.status },
-    h('td', {}, h('span', { className: `badge ${row.status}` }, STATUS[row.status])),
+    h('td', {}, h('span', { className: `badge ${row.status}` }, STATUS[row.status].label)),
     h('td', { className: 'date' }, row.date),
     h(
       'td',
@@ -459,17 +480,21 @@ function renderPreview(preview, notice) {
     h(
       'p',
       {},
-      'Matched rows link to a transaction that is already in the budget, which keeps its own ' +
-        'payee and category. New rows without a category are for you or the LLM to categorize ' +
-        'afterwards.',
+      'Check what importing will do. If you change something in Actual or config/, click Refresh ' +
+        'preview.',
     ),
+    key({
+      ...(added > 0 ? { new: STATUS.new } : {}),
+      ...(matched > 0 ? { matched: STATUS.matched } : {}),
+      ...(imported > 0 ? { imported: STATUS.imported } : {}),
+    }),
     ...(pairs
       ? [
           h(
             'p',
             {},
-            'A transfer between two of these accounts can show as new in both. ' +
-              'Importing adds it once.',
+            'A transfer between two of these accounts can show as new in both, and as a ' +
+              'transfer in only one. Importing adds it once.',
           ),
         ]
       : []),
@@ -482,6 +507,7 @@ function renderPreview(preview, notice) {
       'div',
       { className: 'actions' },
       button('Back', () => (naming.length > 0 ? showNames() : showFiles()), ''),
+      button('Refresh preview', () => run('Comparing the files with the budget…', showPreview), ''),
       button('Import', () =>
         run('Importing…', async () => {
           /** @type {ImportOutcome} */

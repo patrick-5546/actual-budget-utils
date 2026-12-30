@@ -1,8 +1,5 @@
-import { createInterface } from 'node:readline/promises';
 import * as api from '@actual-app/api';
-import { monthEnd, nextMonth } from './util/dates.ts';
-import { formatCents, parseCents } from './util/money.ts';
-import { facts, print } from './util/output.ts';
+import { monthEnd, monthOf, nextMonth } from './util/dates.ts';
 
 /** The months from `first` up to, not including, `current` that have no interest recorded. */
 export function monthsWithoutInterest(
@@ -19,78 +16,65 @@ export function monthsWithoutInterest(
   return months;
 }
 
+/** An account whose interest shows only on its statements, and the category for it. */
+export interface InterestAccount {
+  account: string;
+  category: string;
+}
+
+async function findIds({ account, category }: InterestAccount) {
+  const accountId = (await api.getAccounts()).find((a) => a.name === account)?.id;
+  const categoryId = (await api.getCategories()).find((c) => c.name === category)?.id;
+  if (!accountId || !categoryId) {
+    throw new Error(`The budget has no account named ${account} or no category named ${category}`);
+  }
+  return { accountId, categoryId };
+}
+
 /**
- * Some accounts' interest, e.g. PayPal Savings', shows on the monthly
- * statement and in no download. Ask for each finished month that has none
- * yet and add it on the month's last day; in a dry run, or without a
- * terminal to ask in, list those months instead. A month with no interest
- * takes 0, so it isn't asked about again.
+ * The finished months, since the account's first transaction, that have no
+ * interest yet. A month recorded as 0 has none due. Needs an open budget.
  */
-export async function addStatementInterest(
-  account: { id: string; name: string },
-  categoryId: string,
-  options: { dryRun: boolean },
-): Promise<void> {
-  const rows = await api.getTransactions(account.id, '1900-01-01', '2100-12-31');
+export async function interestDue(interest: InterestAccount, now = new Date()): Promise<string[]> {
+  const { accountId, categoryId } = await findIds(interest);
+  const rows = await api.getTransactions(accountId, '1900-01-01', '2100-12-31');
   const first = rows.map((t) => t.date).sort()[0];
   if (!first) {
-    return;
+    return [];
   }
   const recorded = new Set(
-    rows.filter((t) => t.category === categoryId && t.amount >= 0).map((t) => t.date.slice(0, 7)),
+    rows.filter((t) => t.category === categoryId && t.amount >= 0).map((t) => monthOf(t.date)),
   );
-  const now = new Date();
   const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const missing = monthsWithoutInterest(first.slice(0, 7), current, recorded);
-  if (missing.length === 0) {
-    return;
-  }
-  if (options.dryRun || !process.stdin.isTTY) {
-    console.log(facts([['Interest due', `${account.name}: ${missing.join(', ')}`]]));
-    return;
-  }
-  print('Enter the interest from each statement:');
-  const prompt = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    for (const month of missing) {
-      let answer: string;
-      try {
-        answer = (
-          await prompt.question(`  ${account.name} interest for ${month} (blank to skip): `)
-        ).trim();
-      } catch (error) {
-        // Ctrl+D: the rest are asked about next time.
-        if ((error as { code?: string }).code === 'ABORT_ERR') {
-          break;
-        }
-        throw error;
-      }
-      if (!answer) {
-        continue;
-      }
-      const date = monthEnd(month);
-      await api.addTransactions(
-        account.id,
-        [
-          {
-            date,
-            amount: parseCents(answer),
-            payee_name: 'Interest',
-            category: categoryId,
-            imported_payee: 'Interest payment',
-            notes: `From the ${month} statement`,
-            cleared: true,
-          },
-        ],
-        { learnCategories: false, runTransfers: false },
-      );
-      const balance = (await api.getTransactions(account.id, '1900-01-01', date)).reduce(
-        (sum, t) => sum + t.amount,
-        0,
-      );
-      console.log(`    balance on ${date}: ${formatCents(balance)}, as on the statement?`);
-    }
-  } finally {
-    prompt.close();
-  }
+  return monthsWithoutInterest(monthOf(first), current, recorded);
+}
+
+/**
+ * Add a month's interest, in cents, on its last day, and return the account's
+ * balance that day to compare with the statement. Needs an open budget.
+ */
+export async function addInterest(
+  interest: InterestAccount,
+  month: string,
+  amount: number,
+): Promise<{ date: string; balance: number }> {
+  const { accountId, categoryId } = await findIds(interest);
+  const date = monthEnd(month);
+  await api.addTransactions(
+    accountId,
+    [
+      {
+        date,
+        amount,
+        payee_name: 'Interest',
+        category: categoryId,
+        imported_payee: 'Interest payment',
+        notes: `From the ${month} statement`,
+        cleared: true,
+      },
+    ],
+    { learnCategories: false, runTransfers: false },
+  );
+  const rows = await api.getTransactions(accountId, '1900-01-01', date);
+  return { date, balance: rows.reduce((sum, t) => sum + t.amount, 0) };
 }

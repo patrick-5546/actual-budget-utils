@@ -2,9 +2,9 @@
 import { styleText } from 'node:util';
 import { Command, Option } from 'commander';
 import { doctor } from './commands/doctor.ts';
-import { guessCategories } from './commands/guess-categories.ts';
+import { guessAndSaveCategories } from './commands/guess-categories.ts';
 import { importFiles } from './commands/import.ts';
-import { yearSummary } from './commands/year-summary.ts';
+import { printYearSummary } from './commands/year-summary.ts';
 import { LLM_PROVIDERS } from './config.ts';
 
 const program = new Command('actual-utils')
@@ -34,14 +34,14 @@ program
   )
   .option('--model <id>', "instead of the LLM's default; its /model command lists them")
   .option('--dry-run', 'print the guesses without changing anything')
-  .action(guessCategories);
+  .action(guessAndSaveCategories);
 
 program
   .command('year-summary')
   .description("a year's budgeted, spent and saved amounts, up to the last month that has ended")
   .argument('<year>', 'calendar year, e.g. 2026')
   .option('--through <month>', 'stop after this month (1-12) instead')
-  .action(yearSummary);
+  .action(printYearSummary);
 
 try {
   await program.parseAsync();

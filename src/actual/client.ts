@@ -5,11 +5,8 @@ import * as api from '@actual-app/api';
 import { actualEnv, CACHE_DIR } from '../config.ts';
 import { postponeUpload } from './upload.ts';
 
-/** Where the server budget is cached, and where local-only test budgets live. */
-export const SERVER_CACHE_DIR = join(CACHE_DIR, 'server');
-export const LOCAL_CACHE_DIR = join(CACHE_DIR, 'local');
-
-export type Target = { kind: 'server' } | { kind: 'local'; budgetId: string };
+/** Where the budget is cached. */
+const SERVER_CACHE_DIR = join(CACHE_DIR, 'server');
 
 /** The installed @actual-app/api version, which must equal the server's. */
 export function apiPackageVersion(): string {
@@ -41,39 +38,27 @@ function privateDir(path: string): string {
 }
 
 /**
- * Open the budget, run `fn`, then sync (server) and always shut down.
- * The server budget is the one in `ACTUAL_SYNC_ID`, logged in with the
- * budget-scoped API key and decrypted with `ACTUAL_KEY`; a local target only
- * exists in `.cache/local`, and nothing done to it reaches the server.
+ * Open the budget, run `fn`, then sync and always shut down. The budget is the
+ * one in `ACTUAL_SYNC_ID`, logged in with the budget-scoped API key and
+ * decrypted with `ACTUAL_KEY`.
  */
-export async function withBudget<T>(target: Target, fn: () => Promise<T>): Promise<T> {
-  if (target.kind === 'server') {
-    const env = actualEnv();
-    postponeUpload(privateDir(SERVER_CACHE_DIR));
-    await api.init({
-      serverURL: env.ACTUAL_SERVER_URL,
-      sessionToken: env.ACTUAL_API,
-      dataDir: SERVER_CACHE_DIR,
-      verbose: false,
-    });
-  } else {
-    await api.init({ dataDir: privateDir(LOCAL_CACHE_DIR), verbose: false });
-  }
+export async function withBudget<T>(fn: () => Promise<T>): Promise<T> {
+  const env = actualEnv();
+  postponeUpload(privateDir(SERVER_CACHE_DIR));
+  await api.init({
+    serverURL: env.ACTUAL_SERVER_URL,
+    sessionToken: env.ACTUAL_API,
+    dataDir: SERVER_CACHE_DIR,
+    verbose: false,
+  });
   try {
-    if (target.kind === 'server') {
-      await assertMatchingVersions();
-      const env = actualEnv();
-      await api.downloadBudget(
-        env.ACTUAL_SYNC_ID,
-        env.ACTUAL_KEY ? { password: env.ACTUAL_KEY } : undefined,
-      );
-    } else {
-      await api.loadBudget(target.budgetId);
-    }
+    await assertMatchingVersions();
+    await api.downloadBudget(
+      env.ACTUAL_SYNC_ID,
+      env.ACTUAL_KEY ? { password: env.ACTUAL_KEY } : undefined,
+    );
     const result = await fn();
-    if (target.kind === 'server') {
-      await api.sync();
-    }
+    await api.sync();
     return result;
   } finally {
     await api.shutdown();

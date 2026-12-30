@@ -47,7 +47,7 @@ interface Pending {
 /** Import bank CSV files into the budget (or, with dryRun, report what would change). */
 export async function importFiles(
   paths: string[],
-  options: { dryRun?: boolean; since?: string; until?: string; local?: string },
+  options: { dryRun?: boolean; since?: string; until?: string },
 ): Promise<void> {
   for (const [flag, value] of [
     ['--since', options.since],
@@ -153,10 +153,7 @@ export async function importFiles(
   const order = (pending: Pending[]) => Math.min(...pending.map((p) => BANK_ORDER.indexOf(p.bank)));
   const ordered = [...byAccount].sort(([, a], [, b]) => order(a) - order(b));
 
-  const target = options.local
-    ? ({ kind: 'local', budgetId: options.local } as const)
-    : ({ kind: 'server' } as const);
-  await withBudget(target, async () => {
+  await withBudget(async () => {
     const accountIds = new Map((await api.getAccounts()).map((a) => [a.name, a.id]));
     const accountId = (name: string): string => {
       const id = accountIds.get(name);

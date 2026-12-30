@@ -23,7 +23,6 @@ program
   .option('--dry-run', 'show what would be added and matched without changing anything')
   .option('--since <date>', 'ignore rows dated before YYYY-MM-DD')
   .option('--until <date>', 'ignore rows dated after YYYY-MM-DD')
-  .option('--local <budgetId>', 'use a budget in .cache/local instead of the server one')
   .action(importFiles);
 
 program
@@ -35,7 +34,6 @@ program
   )
   .option('--model <id>', "instead of the LLM's default; its /model command lists them")
   .option('--dry-run', 'print the guesses without changing anything')
-  .option('--local <budgetId>', 'use a budget in .cache/local instead of the server one')
   .action(guessCategories);
 
 program
@@ -43,7 +41,6 @@ program
   .description("a year's budgeted, spent and saved amounts, up to the last month that has ended")
   .argument('<year>', 'calendar year, e.g. 2026')
   .option('--through <month>', 'stop after this month (1-12) instead')
-  .option('--local <budgetId>', 'use a budget in .cache/local instead of the server one')
   .action(yearSummary);
 
 try {

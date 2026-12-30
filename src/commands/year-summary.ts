@@ -1,5 +1,5 @@
 import * as api from '@actual-app/api';
-import { type Target, withBudget } from '../actual/client.ts';
+import { withBudget } from '../actual/client.ts';
 import { previousMonth } from '../util/dates.ts';
 import { formatCents } from '../util/money.ts';
 import { type Cell, type Column, facts, print, styled, table } from '../util/output.ts';
@@ -153,18 +153,12 @@ function printSummary(title: string, { groups, total, income, invested }: Summar
  * A calendar year, or the part of it so far, laid out like Actual's budget
  * page: what each group and category budgeted and spent, then what was saved.
  */
-export async function yearSummary(
-  year: string,
-  options: { through?: string; local?: string },
-): Promise<void> {
+export async function yearSummary(year: string, options: { through?: string }): Promise<void> {
   if (!/^\d{4}$/.test(year)) {
     throw new Error(`Year must look like 2026, not ${year}`);
   }
   const last = lastSummaryMonth(year, options.through);
-  const target: Target = options.local
-    ? { kind: 'local', budgetId: options.local }
-    : { kind: 'server' };
-  await withBudget(target, async () => {
+  await withBudget(async () => {
     const months = (await api.getBudgetMonths()).filter(
       (m) => m.startsWith(`${year}-`) && m <= last,
     );

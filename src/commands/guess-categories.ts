@@ -1,5 +1,5 @@
 import * as api from '@actual-app/api';
-import { type Target, withBudget } from '../actual/client.ts';
+import { withBudget } from '../actual/client.ts';
 import { defaultLlmProvider, type LlmProvider, loadCategoryHints } from '../config.ts';
 import { type Llm, withLlm } from '../llm/llm.ts';
 import { feePurchase, isForeignFee, refundPurchase } from '../purchases.ts';
@@ -85,13 +85,9 @@ export async function guessCategories(options: {
   llm?: LlmProvider;
   model?: string;
   dryRun?: boolean;
-  local?: string;
 }): Promise<void> {
   const provider = options.llm ?? defaultLlmProvider();
-  const target: Target = options.local
-    ? { kind: 'local', budgetId: options.local }
-    : { kind: 'server' };
-  await withBudget(target, async () => {
+  await withBudget(async () => {
     const allCategories = await api.getCategories();
     const categories = allCategories.filter((c) => !c.hidden);
     const categoryId = new Map(categories.map((c) => [c.name, c.id]));

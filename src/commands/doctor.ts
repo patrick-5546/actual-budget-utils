@@ -12,7 +12,7 @@ export async function doctor(): Promise<void> {
       ['API package', apiPackageVersion()],
     ]),
   );
-  await withBudget({ kind: 'server' }, async () => {
+  await withBudget(async () => {
     const server = await api.getServerVersion();
     const version = 'version' in server ? server.version : 'unknown';
     const accounts = await api.getAccounts();

@@ -87,6 +87,7 @@ test('an import does what its plan said, and importing again adds nothing', asyn
           amount: -200,
           description: 'CAR WASH',
           payee: 'Sparkle Car Wash',
+          transfer: false,
           notes: null,
           status: 'new',
         },
@@ -95,6 +96,7 @@ test('an import does what its plan said, and importing again adds nothing', asyn
           amount: -3000,
           description: 'CORNER GROCERY',
           payee: 'Corner Grocery',
+          transfer: false,
           notes: null,
           status: 'matched',
           existing: { date: '2026-06-09', payee: 'Grocer', notes: 'typed in' },
@@ -103,7 +105,7 @@ test('an import does what its plan said, and importing again adds nothing', asyn
       assert.equal((await all()).length, 1, 'a plan changes nothing');
 
       const result = await applyImport(ready);
-      assert.deepEqual(result.accounts, plan.accounts);
+      assert.deepEqual(statuses(result), statuses(plan));
       assert.equal(result.categorized, 1);
       assert.deepEqual(
         (await all()).map((t) => [t.date, t.amount, t.cleared]),
@@ -133,6 +135,74 @@ test('an import does what its plan said, and importing again adds nothing', asyn
       await api.updateTransaction(wash?.id as string, { cleared: false });
       assert.deepEqual(statuses(await applyImport(ready))[0], ['Card', 'imported', 'imported']);
       assert.ok((await all()).every((t) => t.cleared));
+    },
+  );
+});
+
+test("a plan shows what the budget's rules will do with new rows", async () => {
+  await withTestBudget(
+    { accounts: ['Card', 'Gift Card', 'Cash'], categories: ['Food', 'Gifts'] },
+    async ({ accounts, categories }) => {
+      const [card, cash] = ['Card', 'Cash'].map((name) => accounts.get(name) as string);
+      const grocer = await api.createPayee({ name: 'Corner Grocery' });
+      const cafe = await api.createPayee({ name: 'Cafe' });
+      const fromCash = (await api.getPayees()).find((p) => p.transfer_acct === cash)?.id;
+      const rule = (field: string, op: string, value: string, set: string, to?: string) =>
+        api.createRule({
+          stage: null,
+          conditionsOp: 'and',
+          conditions: [{ field, op, value }],
+          actions: [{ op: 'set', field: set, value: to }],
+        } as Parameters<typeof api.createRule>[0]);
+      await rule('payee', 'is', grocer, 'category', categories.get('Food'));
+      await rule('imported_payee', 'contains', 'toy', 'category', categories.get('Food'));
+      await rule('imported_payee', 'contains', 'autopay', 'payee', fromCash);
+      await rule('imported_payee', 'contains', 'espresso', 'payee', cafe);
+
+      const ready = readImport(
+        [
+          chase(
+            '1234',
+            grocery,
+            carWash,
+            '06/11/2026,06/12/2026,AUTOPAY,,Payment,40.00',
+            '06/12/2026,06/12/2026,ESPRESSO BAR,,Sale,-4.00',
+          ),
+          // The fixed category wins over the rule.
+          chase('5678', present),
+        ],
+        { config: { ...config, statementInterest: {} }, payees },
+      );
+      const rows = (await planImport(ready)).accounts.flatMap((a) => a.rows);
+      assert.deepEqual(
+        rows.map((r) => [r.description, r.payee, r.transfer, r.category]),
+        [
+          ['CORNER GROCERY', 'Corner Grocery', false, 'Food'],
+          ['CAR WASH', 'Sparkle Car Wash', false, undefined],
+          ['AUTOPAY', 'Cash', true, undefined],
+          ['ESPRESSO BAR', 'Cafe', false, undefined],
+          ['TOY SHOP', 'Toy Shop', false, 'Gifts'],
+        ],
+      );
+
+      await applyImport(ready);
+      const payee = new Map((await api.getPayees()).map((p) => [p.id, p]));
+      const category = new Map((await api.getCategories()).map((c) => [c.id, c.name]));
+      const imported = [
+        ...(await api.getTransactions(card as string, '2026-01-01', '2026-12-31')),
+        ...(await api.getTransactions(
+          accounts.get('Gift Card') as string,
+          '2026-01-01',
+          '2026-12-31',
+        )),
+      ];
+      for (const row of rows) {
+        const t = imported.find((i) => i.imported_payee === row.description);
+        const p = payee.get(t?.payee ?? '');
+        assert.equal(p?.transfer_acct ? 'Cash' : p?.name, row.payee);
+        assert.equal(Boolean(t?.transfer_id), row.transfer);
+        assert.equal(category.get(t?.category ?? ''), row.category);
+      }
     },
   );
 });

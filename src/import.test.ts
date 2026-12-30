@@ -272,3 +272,22 @@ test('a plan shows a row that matches a transfer as that transfer', async () => 
     assert.deepEqual([row?.status, row?.payee, row?.transfer], ['matched', 'Cash', true]);
   });
 });
+
+test('a plan points out a new row that the bank may have reworded', async () => {
+  await withTestBudget({ accounts: ['Card'], categories: ['Gifts'] }, async () => {
+    const plain = { config: { ...config, statementInterest: {} }, payees };
+    await applyImport(readImport([chase('1234', carWash, grocery)], plain));
+    const reworded = carWash.replace('CAR WASH', 'CAR WASH PHONE NUMBER');
+    const twice = grocery.replace('CORNER GROCERY', 'OTHER SHOP');
+    const plan = await planImport(readImport([chase('1234', reworded, grocery, twice)], plain));
+    assert.deepEqual(
+      plan.accounts[0]?.rows.map((r) => [r.status, r.sameAs]),
+      [
+        ['new', 'Sparkle Car Wash'],
+        ['imported', undefined],
+        ['new', undefined],
+      ],
+      'a purchase that is in the files itself is not a duplicate',
+    );
+  });
+});

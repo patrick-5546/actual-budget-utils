@@ -105,7 +105,9 @@ copy of the files.
    bank's own, or one derived from its date, amount, description and position
    among identical rows). A row that's new to the budget is matched to a
    transaction without an import id, if one has the same amount within a week.
-   The same payee is preferred, but not required.
+   The same payee is preferred, but not required. If the bank has since
+   reworded a row, its derived id changes and it looks new, so check the rows
+   that the preview says may already be in.
 
    Interest that only a statement shows, such as PayPal Savings', comes from
    you: when an import touches an account listed under `statementInterest` in

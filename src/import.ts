@@ -195,6 +195,11 @@ export interface ImportedRow {
    * their transaction, e.g. with the category of a new rule.
    */
   status: 'new' | 'matched' | 'imported';
+  /**
+   * Only in a plan: the payee of a transaction with a new row's date and amount
+   * that no row in the files accounts for. The bank may have reworded the row.
+   */
+  sameAs?: string;
   /** The transaction a matched row is linked to. */
   existing?: { date: string; notes: string | null };
 }
@@ -296,8 +301,11 @@ async function run(ready: ReadyImport, dryRun: boolean): Promise<ImportResult> {
     const found = new Map(result.updatedPreview.map((p) => [p.transaction.imported_id, p]));
     const rows = pending.map((p) => importedRow(p, found.get(p.importedId), ready.payees));
     if (outcome) {
-      const saved = new Map(
-        (await api.getTransactions(id, '1900-01-01', '2100-12-31')).map((t) => [t.imported_id, t]),
+      const transactionsNow = await api.getTransactions(id, '1900-01-01', '2100-12-31');
+      const saved = new Map(transactionsNow.map((t) => [t.imported_id, t]));
+      const inFiles = new Set<string | null | undefined>(pending.map((p) => p.importedId));
+      const unaccounted = transactionsNow.filter(
+        (t) => t.imported_id && !inFiles.has(t.imported_id),
       );
       for (const [i, row] of rows.entries()) {
         const { importedId, category } = pending[i] as Pending;
@@ -308,6 +316,10 @@ async function run(ready: ReadyImport, dryRun: boolean): Promise<ImportResult> {
             ? outcome.existing(match, saved.get(importedId))
             : await outcome.new(transactions[i] as NewTransaction, category),
         );
+        const same = unaccounted.find((t) => t.date === row.date && t.amount === row.amount);
+        if (row.status === 'new' && same) {
+          row.sameAs = outcome.describe(same).payee ?? 'a transaction without a payee';
+        }
       }
     }
     done.accounts.push({ account, rows });
@@ -343,6 +355,8 @@ async function outcomes() {
   };
 
   return {
+    describe,
+
     /** For a new row: what the budget's rules make of it. */
     async new(
       { payee_name, ...transaction }: NewTransaction,

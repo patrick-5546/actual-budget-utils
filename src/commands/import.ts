@@ -118,6 +118,17 @@ function printResult(ready: ReadyImport, result: ImportResult): void {
           ? `${unnamed} without a name in config/payees.csv; guess-payees can add them before an import`
           : [],
       ],
+      [
+        'Check',
+        all.flatMap((row) =>
+          row.sameAs
+            ? [
+                `${row.date} ${formatCents(row.amount)} ${row.description}: same date and amount ` +
+                  `as ${row.sameAs}, already in the budget`,
+              ]
+            : [],
+        ),
+      ],
       ['Left out', countLines(leftOut)],
     ]),
   );

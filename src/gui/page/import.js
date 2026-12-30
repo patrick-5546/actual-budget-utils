@@ -403,9 +403,11 @@ const count = (/** @type {Preview} */ { accounts }, /** @type {ImportedRow['stat
 
 /** @param {ImportedRow} row */
 function previewRow(row) {
-  const details = [row.existing && `In the budget on ${row.existing.date}`, row.notes].filter(
-    (text) => text !== undefined && text !== null,
-  );
+  const details = [
+    row.existing && `In the budget on ${row.existing.date}`,
+    row.sameAs && `Same date and amount as ${row.sameAs}, already in the budget`,
+    row.notes,
+  ].filter((text) => text !== undefined && text !== null);
   return h(
     'tr',
     { className: row.status },

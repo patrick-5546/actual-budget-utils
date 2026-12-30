@@ -77,8 +77,7 @@ is `migration/` (old Firefly III data); none of it may be committed.
    Then review the rows it added at the top of the file, and clear their
    `check` column. Look closest at `guess: existing name`: a wrong one mixes two
    businesses, and a rule can then set the wrong category. Fill in the names it
-   couldn't tell. Do this before importing, since a name only applies to rows
-   imported after it.
+   couldn't tell.
 
 3. Preview, then import:
 

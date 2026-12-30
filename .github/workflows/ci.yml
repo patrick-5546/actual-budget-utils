@@ -13,9 +13,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  MISE_VERSION: 2026.11.14
-
 jobs:
   check:
     name: Lint, type-check and test
@@ -28,7 +25,7 @@ jobs:
       # Installs the tools that mise.lock pins, Node among them.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: ${{ env.MISE_VERSION }}
+          minimum_release_age: 7d
       - name: Install the locked npm packages
         run: npm ci
       - name: Lint and type-check

@@ -135,23 +135,23 @@ export function venmoBankNotes(rows: readonly VenmoRow[]): VenmoNote[] {
 
 /**
  * Copy each note onto the nearest unannotated bank row that mentions Venmo
- * and has the same amount within `maxDays`. Returns the notes that matched
- * no row.
+ * and has the same amount within `maxDays`. Returns how many of the rows that
+ * mention Venmo got one.
  */
 export function applyVenmoNotes(
   rows: { date: string; amount: number; description: string; notes: string | null }[],
   notes: readonly VenmoNote[],
   maxDays = 4,
-): VenmoNote[] {
+): { noted: number; total: number } {
+  const isVenmo = (row: { description: string }) => /venmo/i.test(row.description);
   const annotated = new Set<number>();
-  const unmatched: VenmoNote[] = [];
   for (const note of notes) {
     let best = -1;
     rows.forEach((row, i) => {
       if (
         annotated.has(i) ||
         row.amount !== note.amount ||
-        !/venmo/i.test(row.description) ||
+        !isVenmo(row) ||
         daysBetween(row.date, note.date) > maxDays
       ) {
         return;
@@ -163,7 +163,6 @@ export function applyVenmoNotes(
     });
     const row = rows[best];
     if (!row) {
-      unmatched.push(note);
       continue;
     }
     annotated.add(best);
@@ -171,5 +170,5 @@ export function applyVenmoNotes(
       row.notes = row.notes ? `${row.notes} | ${note.note}` : note.note;
     }
   }
-  return unmatched;
+  return { noted: annotated.size, total: rows.filter(isVenmo).length };
 }

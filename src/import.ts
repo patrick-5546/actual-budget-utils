@@ -55,8 +55,8 @@ export interface ReadyImport {
   payees: ReadonlyMap<string, string>;
   /** Rows deliberately left out, by reason. */
   leftOut: [reason: string, count: number][];
-  /** How many of the Venmo statements' notes were copied onto bank rows, if there were any. */
-  venmoNotes?: { copied: number; total: number };
+  /** How many of the bank's Venmo rows got a note, if there was a Venmo statement. */
+  venmoNotes?: { noted: number; total: number };
 }
 
 /** Parse bank files, refusing all of them if any can't be read or mapped to an account. */
@@ -157,8 +157,7 @@ function copyVenmoNotes(
   pending: readonly Pending[],
   venmoRows: VenmoRow[],
 ): ReadyImport['venmoNotes'] {
-  const notes = venmoBankNotes(venmoRows);
-  if (notes.length === 0) {
+  if (venmoRows.length === 0) {
     return undefined;
   }
   const targets = pending.map((p) => ({
@@ -167,11 +166,11 @@ function copyVenmoNotes(
     description: p.row.payee,
     notes: p.notes,
   }));
-  const unmatched = applyVenmoNotes(targets, notes);
+  const counts = applyVenmoNotes(targets, venmoBankNotes(venmoRows));
   targets.forEach((target, i) => {
     (pending[i] as Pending).notes = target.notes;
   });
-  return { copied: notes.length - unmatched.length, total: notes.length };
+  return counts;
 }
 
 /** What an import does, or would do, with one bank row. */

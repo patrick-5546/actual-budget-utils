@@ -467,7 +467,10 @@ function renderPreview(preview, notice) {
 function otherFacts({ leftOut, venmoNotes }) {
   const facts = [
     ...(venmoNotes
-      ? [`${venmoNotes.copied} of ${venmoNotes.total} Venmo notes copied onto bank rows`]
+      ? [
+          `${venmoNotes.noted} of ${plural(venmoNotes.total, 'Venmo row')} got a note from the ` +
+            'statements',
+        ]
       : []),
     ...leftOut.map(([reason, n]) => `${plural(n, 'row')} left out: ${reason}`),
   ];

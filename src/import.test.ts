@@ -62,6 +62,30 @@ test('readImport leaves out rows outside the dates, and repeats in overlapping f
   assert.deepEqual(touchedInterestAccounts(ready), [{ account: 'Card', category: 'Gifts' }]);
 });
 
+test('Venmo notes are counted by the bank rows inside the dates', () => {
+  const statement = {
+    name: 'VenmoStatement.csv',
+    text: [
+      'ID,Datetime,Type,Status,Note,From,To,Amount (total),Funding Source',
+      '1,2026-06-01T10:00:00,Payment,Complete,rent,Me,Sam,- $20.00,Bank',
+      '2,2026-06-09T10:00:00,Payment,Complete,pizza,Me,Kim,- $5.00,Bank',
+    ].join('\n'),
+  };
+  const bank = chase(
+    '1234',
+    '06/02/2026,06/02/2026,VENMO PAYMENT,,Sale,-20.00',
+    '06/11/2026,06/11/2026,VENMO PAYMENT,,Sale,-5.00',
+    '06/20/2026,06/20/2026,VENMO PAYMENT,,Sale,-7.00',
+  );
+  const ready = readImport([bank, statement], { config, payees, since: '2026-06-10' });
+  assert.deepEqual(ready.venmoNotes, { noted: 1, total: 2 });
+  assert.deepEqual(
+    ready.accounts[0]?.[1].map((p) => p.notes),
+    ['Venmo to Kim: pizza', null],
+  );
+  assert.equal(readImport([bank], { config, payees }).venmoNotes, undefined);
+});
+
 test('an import does what its plan said, and importing again adds nothing', async () => {
   await withTestBudget(
     { accounts: ['Card', 'Gift Card', 'Elsewhere'], categories: ['Gifts'] },

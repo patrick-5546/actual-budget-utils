@@ -108,7 +108,9 @@ function printResult(ready: ReadyImport, result: ImportResult): void {
       ],
       [
         'Venmo notes',
-        venmoNotes ? `${venmoNotes.copied} of ${venmoNotes.total} copied onto bank rows` : [],
+        venmoNotes
+          ? `${venmoNotes.noted} of ${venmoNotes.total} Venmo rows got one from the statements`
+          : [],
       ],
       [
         'Payees',

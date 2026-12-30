@@ -2,7 +2,7 @@
 import { styleText } from 'node:util';
 import { Command, Option } from 'commander';
 import { doctor } from './commands/doctor.ts';
-import { guessCategories } from './commands/guess-categories.ts';
+import { guessAndSaveCategories } from './commands/guess-categories.ts';
 import { importFiles } from './commands/import.ts';
 import { printYearSummary } from './commands/year-summary.ts';
 import { LLM_PROVIDERS } from './config.ts';
@@ -34,7 +34,7 @@ program
   )
   .option('--model <id>', "instead of the LLM's default; its /model command lists them")
   .option('--dry-run', 'print the guesses without changing anything')
-  .action(guessCategories);
+  .action(guessAndSaveCategories);
 
 program
   .command('year-summary')

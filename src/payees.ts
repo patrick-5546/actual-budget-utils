@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONFIG_DIR } from './config.ts';
-import { csvLine, parseCsv, readCsvFile } from './util/csv.ts';
+import { csvLine, parseCsv, readCsvFile, withoutRows } from './util/csv.ts';
 
 const PAYEES_PATH = join(CONFIG_DIR, 'payees.csv');
 
@@ -27,12 +27,13 @@ export interface NewPayee {
 }
 
 /**
- * Add payees at the top of config/payees.csv, skipping keys it already lists
- * and leaving the rest of the file as it is. Returns how many were added.
+ * Add payees at the top of config/payees.csv and leave the rest of the file as
+ * it is. Keys it already lists are skipped, but a name replaces a blank one.
+ * Returns how many were added.
  */
 export function addPayees(payees: readonly NewPayee[], path = PAYEES_PATH): number {
-  const listed = new Set(payeeRows(path).map((row) => row.key));
-  const added = payees.filter(({ key }) => !listed.has(key));
+  const listed = new Map(payeeRows(path).map((row) => [row.key, row.payee.trim()]));
+  const added = payees.filter(({ key, payee }) => !listed.get(key) && (payee || !listed.has(key)));
   if (added.length === 0) {
     return 0;
   }
@@ -43,7 +44,10 @@ export function addPayees(payees: readonly NewPayee[], path = PAYEES_PATH): numb
     const cells: Record<string, string> = { ...payee };
     return csvLine(header.map((column) => cells[column] ?? ''));
   });
-  const rest = text.slice(headerLine.length + newline.length);
+  const replaced = new Set(added.map(({ key }) => key).filter((key) => listed.has(key)));
+  const rest = withoutRows(text.slice(headerLine.length + newline.length), (cells) =>
+    replaced.has(cells[header.indexOf('key')] ?? ''),
+  );
   writeFileSync(path, [headerLine, ...lines, rest].join(newline || '\n'));
   return added.length;
 }

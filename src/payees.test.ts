@@ -24,7 +24,7 @@ test('titleCase', () => {
   assert.equal(titleCase('venmo-payment'), 'Venmo-Payment');
 });
 
-test('addPayees adds rows at the top and leaves the rest as it is', () => {
+test('addPayees adds rows at the top, fills in blank names and leaves the rest as it is', () => {
   const folder = mkdtempSync(join(tmpdir(), 'actual-utils-test-'));
   try {
     const add = (path: string, ...keys: string[]) =>
@@ -40,18 +40,19 @@ test('addPayees adds rows at the top and leaves the rest as it is', () => {
     );
 
     // Other columns, Windows line endings, a blank name, and a link to the real file.
-    const old = 'KEEP,"as, is",, x \r\nBLANK,,,\r\n';
+    const old = 'KEEP,"as, is",, x \r\n\r\n"TWO\r\nLINES",x,,\r\n';
     const file = join(folder, 'file.csv');
     const link = join(folder, 'link.csv');
-    writeFileSync(file, `key,payee,rule,check\r\n${old}`);
+    writeFileSync(file, `key,payee,rule,check\r\nBLANK, ,,\r\n${old}STILL,,,`);
     symlinkSync(file, link);
-    assert.equal(add(link, 'BLANK', 'B', 'KEEP', 'C'), 2);
-    assert.equal(add(link, 'B'), 0);
+    const unclear = { key: 'STILL', payee: '', check: 'needs a name', example: '' };
+    assert.equal(add(link, 'BLANK', 'B', 'KEEP'), 2);
+    assert.equal(add(link, 'B') + addPayees([unclear], link), 0);
     assert.equal(
       readFileSync(file, 'utf8'),
-      `key,payee,rule,check\r\nB,"B, Inc",,guess\r\nC,"C, Inc",,guess\r\n${old}`,
+      `key,payee,rule,check\r\nBLANK,"BLANK, Inc",,guess\r\nB,"B, Inc",,guess\r\n${old}STILL,,,`,
     );
-    assert.deepEqual([...payeeMap(link).keys()], ['B', 'C', 'KEEP']);
+    assert.deepEqual([...payeeMap(link).keys()], ['BLANK', 'B', 'KEEP', 'TWO\r\nLINES']);
   } finally {
     rmSync(folder, { recursive: true });
   }

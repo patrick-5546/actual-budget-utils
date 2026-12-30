@@ -40,6 +40,18 @@ export function csvLine(cells: readonly string[]): string {
     .join(',');
 }
 
+/** CSV text without the rows that `remove` picks, and the others exactly as they were. */
+export function withoutRows(text: string, remove: (cells: string[]) => boolean): string {
+  // A row ends at the first line break outside quotes.
+  const rows = text.match(/(?:"[^"]*"|[^"\n])*\n?/g) ?? [];
+  return rows
+    .filter((row) => {
+      const [cells] = parse(row, { relax_column_count: true }) as string[][];
+      return !(cells && remove(cells));
+    })
+    .join('');
+}
+
 /** A CSV record with the given columns. */
 export type CsvRecord<Columns extends readonly string[]> = Record<Columns[number], string>;
 

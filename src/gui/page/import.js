@@ -89,7 +89,7 @@ async function call(name, body) {
 
 const chosen = () => ({
   files,
-  ...(since ? { since } : {}),
+  since,
   names: naming.map(({ payee, name }) => ({
     key: payee.key,
     // Differences in case alone don't make a new name.
@@ -167,8 +167,12 @@ function showFiles() {
     run('Reading the files and naming new payees…', nameNewPayees),
   );
 
+  const unset = h('span', { className: 'hint' });
+
   const update = () => {
-    next.disabled = files.length === 0;
+    next.disabled = files.length === 0 || !since;
+    // Some browsers show today's date in an empty box.
+    unset.textContent = since ? '' : 'No date chosen yet';
     list.replaceChildren(
       ...files.map((file) =>
         h(
@@ -230,6 +234,7 @@ function showFiles() {
   const date = h('input', { type: 'date', value: since });
   date.addEventListener('change', () => {
     since = date.value;
+    update();
   });
 
   show(
@@ -237,7 +242,7 @@ function showFiles() {
     'Choose the files',
     drop,
     list,
-    h('label', { className: 'field' }, 'Ignore rows before', date),
+    h('label', { className: 'field' }, 'Ignore rows before', date, unset),
     h(
       'p',
       { className: 'hint' },
@@ -480,8 +485,8 @@ function renderPreview(preview, notice) {
     h(
       'p',
       {},
-      'Check what importing will do. If you change something in Actual or config/, click Refresh ' +
-        'preview.',
+      `Check what importing rows since ${since} will do. If you change something in Actual or ` +
+        'config/, click Refresh preview.',
     ),
     key({
       ...(added > 0 ? { new: STATUS.new } : {}),

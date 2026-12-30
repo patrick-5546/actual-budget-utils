@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -96,17 +97,16 @@ test('new payees are named, then the files previewed, imported and given interes
             payee: payee && ` ${payee}  2 `,
             example: description,
           }));
-          assert.deepEqual(await call('names', { payees: reviewed }), { added: 2 });
-          assert.equal(
-            await readFile(payeesPath, 'utf8'),
-            'check,key,payee,example\n' +
-              ',WASHCO,Sparkle Car Wash 2,WASHCO #12\n,WC*VSO,Wc*vso,WC*VSO\n',
-          );
-          assert.deepEqual((await call<NewPayees>('payees', { files: FILES })).payees, []);
+          const chosen = { files: FILES, names: reviewed };
+          assert.deepEqual((await call<NewPayees>('payees', chosen)).payees, []);
 
-          const preview = await call<Preview>('preview', { files: FILES, since: '2026-06-05' });
+          const preview = await call<Preview>('preview', { ...chosen, since: '2026-06-05' });
           assert.equal(preview.accounts[0]?.rows.length, 1);
-          const { version } = await call<Preview>('preview', { files: FILES });
+          const { version, accounts: planned } = await call<Preview>('preview', chosen);
+          assert.deepEqual(
+            planned[0]?.rows.map((r) => r.payee),
+            ['Sparkle Car Wash 2', 'Wc*vso'],
+          );
 
           // Something else imports a row before the page does.
           const card = accounts.get('Card') as string;
@@ -114,19 +114,25 @@ test('new payees are named, then the files previewed, imported and given interes
             .addTransactions(card, [{ date: '2026-06-10', amount: -3000, payee_name: 'Shop' }])
             .then(() => api.getTransactions(card, '2026-01-01', '2026-12-31'))
             .then((rows) => rows.map((t) => t.id));
-          const stale = await call<ImportOutcome>('import', { files: FILES, version });
+          const stale = await call<ImportOutcome>('import', { ...chosen, version });
           assert.ok('changed' in stale);
           assert.deepEqual(
             stale.changed.accounts[0]?.rows.map((r) => r.status),
             ['new', 'matched'],
           );
           assert.equal((await api.getTransactions(card, '2026-01-01', '2026-12-31')).length, 1);
+          assert.equal(existsSync(payeesPath), false, 'nothing is saved before importing');
 
           const done = await call<ImportOutcome>('import', {
-            files: FILES,
+            ...chosen,
             version: stale.changed.version,
           });
           assert.ok('imported' in done);
+          assert.equal(
+            await readFile(payeesPath, 'utf8'),
+            'check,key,payee,example\n' +
+              ',WASHCO,Sparkle Car Wash 2,WASHCO #12\n,WC*VSO,Wc*vso,WC*VSO\n',
+          );
           const rows = await api.getTransactions(card, '2026-01-01', '2026-12-31');
           assert.equal(rows.length, 2);
           assert.ok(rows.some((t) => t.id === id && t.imported_payee === 'WC*VSO'));

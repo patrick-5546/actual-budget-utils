@@ -1,5 +1,5 @@
 /**
- * @import { ImportOutcome, NewPayees, Preview, RecordedInterest } from '../import-api.ts'
+ * @import { ImportOutcome, NewPayees, PayeeToName, Preview, RecordedInterest } from '../import-api.ts'
  * @import { ImportedRow } from '../../import.ts'
  */
 
@@ -41,6 +41,16 @@ const problem = find('#error');
 /** @type {{ name: string, text: string }[]} */
 let files = [];
 let since = suggestedSince();
+/**
+ * The new payees with their names as typed, which are saved on importing.
+ * @type {{ payee: PayeeToName, name: string }[]}
+ */
+let naming = [];
+/**
+ * The names already in use, by their lowercase form.
+ * @type {Map<string, string>}
+ */
+let known = new Map();
 
 /** A week before the last import on this page, as an ISO date, if there was one. */
 function suggestedSince() {
@@ -77,7 +87,16 @@ async function call(name, body) {
   return answer;
 }
 
-const chosen = () => ({ files, ...(since ? { since } : {}) });
+const chosen = () => ({
+  files,
+  ...(since ? { since } : {}),
+  names: naming.map(({ payee, name }) => ({
+    key: payee.key,
+    // Differences in case alone don't make a new name.
+    payee: known.get(name.trim().toLowerCase()) ?? name,
+    example: payee.description,
+  })),
+});
 
 /**
  * Run a step with the page locked, offering to run it again if it fails.
@@ -218,23 +237,36 @@ function showFiles() {
 
 async function nameNewPayees() {
   /** @type {NewPayees} */
-  const found = await call('payees', chosen());
-  if (found.payees.length === 0) {
+  const found = await call('payees', { ...chosen(), names: [] });
+  // Going back to the files and on again keeps what was typed.
+  const typed = new Map(naming.map(({ payee, name }) => [payee.key, name]));
+  naming = found.payees.map((payee) => ({
+    payee,
+    name: typed.get(payee.key) || payee.payee,
+  }));
+  known = new Map(found.names.map((name) => [name.toLowerCase(), name]));
+  if (naming.length === 0) {
     await showPreview();
-    return;
+  } else {
+    showNames(found.problem);
   }
-  const known = new Map(found.names.map((name) => [name.toLowerCase(), name]));
-  const rows = found.payees.map((payee) => {
+}
+
+/** @param {string} [llmProblem] */
+function showNames(llmProblem) {
+  const rows = naming.map((entry) => {
+    const { payee } = entry;
     const input = h('input', {
       type: 'text',
       className: 'name',
-      value: payee.payee,
+      value: entry.name,
       placeholder: payee.fallback,
       ariaLabel: `Name for ${payee.description}`,
     });
     input.setAttribute('list', 'names');
     const badge = h('span', { className: 'badge' });
     const update = () => {
+      entry.name = input.value;
       const name = input.value.trim().toLowerCase();
       const isPast = payee.status === 'past' && name === payee.payee.toLowerCase();
       const kind = !name ? 'blank' : isPast ? 'past' : known.has(name) ? 'existing' : 'new';
@@ -248,44 +280,29 @@ async function nameNewPayees() {
     };
     input.addEventListener('input', update);
     update();
-    return { payee, input, badge };
+    return [payee.description, input, badge];
   });
-
-  const save = async () => {
-    await call('names', {
-      payees: rows.map(({ payee, input }) => ({
-        key: payee.key,
-        // Differences in case alone don't make a new name.
-        payee: known.get(input.value.trim().toLowerCase()) ?? input.value,
-        example: payee.description,
-      })),
-    });
-    await showPreview();
-  };
 
   show(
     1,
     `Name ${plural(rows.length, 'new payee')}`,
-    ...(found.problem
-      ? [h('p', { className: 'notice' }, `The LLM couldn't suggest names: ${found.problem}`)]
+    ...(llmProblem
+      ? [h('p', { className: 'notice' }, `The LLM couldn't suggest names: ${llmProblem}`)]
       : []),
     h(
       'p',
       {},
       'Look closest at existing names: a wrong one mixes two businesses. Names from Actual are ' +
         'what past transactions with this bank text use. A name left blank becomes the tidied ' +
-        'bank text.',
+        'bank text. Importing saves the names for next time.',
     ),
-    h('datalist', { id: 'names' }, ...found.names.map((value) => h('option', { value }))),
-    table(
-      ['Bank text', 'Name', ''],
-      rows.map(({ payee, input, badge }) => [payee.description, input, badge]),
-    ),
+    h('datalist', { id: 'names' }, ...[...known.values()].map((value) => h('option', { value }))),
+    table(['Bank text', 'Name', ''], rows),
     h(
       'div',
       { className: 'actions' },
       button('Back', showFiles, ''),
-      button('Save names', () => run('Saving the names and reading the budget…', save)),
+      button('Continue', () => run('Comparing the files with the budget…', showPreview)),
     ),
   );
 }
@@ -314,6 +331,7 @@ function table(titles, rows) {
 // 3. Preview
 
 async function showPreview() {
+  // Replaces the message about the names when there are none to give.
   status.textContent = 'Comparing the files with the budget…';
   /** @type {Preview} */
   const preview = await call('preview', chosen());
@@ -425,7 +443,7 @@ function renderPreview(preview, notice) {
     h(
       'div',
       { className: 'actions' },
-      button('Back', showFiles, ''),
+      button('Back', () => (naming.length > 0 ? showNames() : showFiles()), ''),
       button('Import', () =>
         run('Importing…', async () => {
           /** @type {ImportOutcome} */
@@ -490,6 +508,7 @@ function showDone({ imported, interest }) {
       { className: 'actions' },
       button('Import more files', () => {
         files = [];
+        naming = [];
         since = suggestedSince();
         showFiles();
       }),

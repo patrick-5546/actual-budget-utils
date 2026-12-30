@@ -33,15 +33,16 @@ export interface GuiContext {
   payeesPath?: string;
 }
 
-/** The page sends the files with every call, so none are kept here. */
+/** The page sends everything with every call, so nothing is kept here. */
 const Files = z.object({
   files: z.array(z.object({ name: z.string(), text: z.string() })),
   since: z.iso.date().optional(),
+  /** Names given to new payees, which importing saves. */
+  names: z
+    .array(z.object({ key: z.string().min(1), payee: z.string(), example: z.string() }))
+    .default([]),
 });
 const Import = Files.extend({ version: z.string() });
-const Names = z.object({
-  payees: z.array(z.object({ key: z.string().min(1), payee: z.string(), example: z.string() })),
-});
 const Interest = z.object({
   account: z.string(),
   month: z.string().regex(/^\d{4}-\d{2}$/),
@@ -83,6 +84,9 @@ function describe({ leftOut, venmoNotes }: ReadyImport, { accounts }: ImportResu
   return { accounts, leftOut, venmoNotes, version };
 }
 
+/** A name as typed, or the tidied bank text if it was left blank. */
+const cleanName = (key: string, name: string) => name.replace(/\s+/g, ' ').trim() || titleCase(key);
+
 /** Run tasks one after another: the Actual API can only have one budget open. */
 function oneAtATime(): <T>(task: () => Promise<T>) => Promise<T> {
   let last: Promise<unknown> = Promise.resolve();
@@ -97,8 +101,11 @@ function oneAtATime(): <T>(task: () => Promise<T>) => Promise<T> {
 export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiContext) {
   const queue = oneAtATime();
   const budgetJob = <T>(fn: () => Promise<T>) => queue(() => withBudget(fn));
-  const read = ({ files, since }: z.infer<typeof Files>) =>
-    readImport(files, { config: loadConfig(), payees: payeeMap(payeesPath), since });
+  const read = ({ files, since, names }: z.infer<typeof Files>) => {
+    const given = names.map(({ key, payee }) => [key, cleanName(key, payee)] as const);
+    const payees = new Map([...given, ...payeeMap(payeesPath)]);
+    return readImport(files, { config: loadConfig(), payees, since });
+  };
 
   return {
     /** The payees without a name, with the budget's names for them or the LLM's guesses. */
@@ -141,24 +148,16 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
       return { payees, names, problem };
     },
 
-    /** Save reviewed names to config/payees.csv. */
-    async names(body: unknown): Promise<{ added: number }> {
-      const reviewed = Names.parse(body).payees.map(({ key, payee, example }) => ({
-        key,
-        payee: payee.replace(/\s+/g, ' ').trim() || titleCase(key),
-        example,
-        check: '',
-      }));
-      return { added: addPayees(reviewed, payeesPath) };
-    },
-
     /** What importing would do. */
     async preview(body: unknown): Promise<Preview> {
       const ready = read(Files.parse(body));
       return budgetJob(async () => describe(ready, await planImport(ready)));
     },
 
-    /** Import, unless that would do something else than the preview with this version said. */
+    /**
+     * Save the names to config/payees.csv and import, unless that would do
+     * something else than the preview with this version said.
+     */
     async import(body: unknown): Promise<ImportOutcome> {
       const { version, ...files } = Import.parse(body);
       const ready = read(files);
@@ -167,6 +166,15 @@ export function importApi({ withBudget, withLlm, loadConfig, payeesPath }: GuiCo
         if (plan.version !== version) {
           return { changed: plan };
         }
+        addPayees(
+          files.names.map(({ key, payee, example }) => ({
+            key,
+            payee: cleanName(key, payee),
+            example,
+            check: '',
+          })),
+          payeesPath,
+        );
         let result: ImportResult;
         try {
           result = await applyImport(ready);
